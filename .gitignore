@@ -12,3 +12,7 @@ captures/
 *.keystore
 secrets.properties
 .env
+
+# Local VPN infrastructure inventory and secrets
+infra/ansible/inventory.ini
+infra/ansible/group_vars/all.yml
