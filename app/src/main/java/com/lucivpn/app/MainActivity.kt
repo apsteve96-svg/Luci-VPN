@@ -13,7 +13,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import com.wireguard.config.BadConfigException
 
 class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
