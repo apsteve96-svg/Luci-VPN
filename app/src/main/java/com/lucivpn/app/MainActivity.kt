@@ -13,6 +13,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import com.lucivpn.app.catalog.VpnGateCatalog
+import com.lucivpn.app.catalog.VpnGateRelay
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
@@ -20,6 +23,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var configText: TextView
     private lateinit var connectButton: Button
     private lateinit var disconnectButton: Button
+    private lateinit var relayCatalogText: TextView
+    private lateinit var relayCatalogButton: Button
+    private val catalogExecutor = Executors.newSingleThreadExecutor()
     private val controller get() = (application as LuciVpnApplication).vpnController
 
     private val configPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -157,6 +163,32 @@ class MainActivity : AppCompatActivity() {
         }, marginParams(top = 14))
 
         content.addView(TextView(this).apply {
+            text = "RELAIS PUBLICS INTERNATIONAUX"
+            textSize = 12f
+            setTextColor(white)
+            setPadding(0, dp(24), 0, dp(10))
+        })
+        relayCatalogText = TextView(this).apply {
+            text = "Le catalogue officiel VPN Gate n'a pas encore été chargé."
+            textSize = 13f
+            setTextColor(muted)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setBackgroundColor(panel)
+            setLineSpacing(dp(5).toFloat(), 1f)
+        }
+        content.addView(relayCatalogText, marginParams(bottom = 10))
+        relayCatalogButton = makeButton("Charger les relais publics", accent, white) {
+            refreshRelayCatalog()
+        }
+        content.addView(relayCatalogButton, marginParams(bottom = 8))
+        content.addView(TextView(this).apply {
+            text = "Attention : ces relais sont hébergés par des bénévoles. La liste et les mesures viennent de VPN Gate et ne prouvent pas qu'un serveur acceptera une connexion depuis ton réseau. Les opérateurs peuvent journaliser les connexions et le trafic. Ne les utilise pas pour des opérations sensibles."
+            textSize = 11f
+            setTextColor(muted)
+            setPadding(0, 0, 0, dp(14))
+        })
+
+        content.addView(TextView(this).apply {
             text = "Sécurité : les clés privées du fichier importé ne sont ni enregistrées ni affichées par Luci-VPN. Utilise uniquement une configuration provenant d'un serveur VPN que tu es autorisé à utiliser."
             textSize = 11f
             setTextColor(muted)
@@ -167,6 +199,44 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
         setContentView(root)
+    }
+
+    private fun refreshRelayCatalog() {
+        relayCatalogButton.isEnabled = false
+        relayCatalogButton.text = "Chargement du catalogue…"
+        relayCatalogText.text = "Récupération de la liste officielle VPN Gate. Cela peut prendre quelques secondes."
+        catalogExecutor.execute {
+            try {
+                val relays = VpnGateCatalog().load()
+                runOnUiThread {
+                    val countries = relays.map { it.country }.distinct().size
+                    relayCatalogText.text = buildString {
+                        appendLine("${relays.size} relais OpenVPN publiés dans ${countries} pays.")
+                        appendLine("Source : API officielle VPN Gate.")
+                        appendLine("Tri : ping déclaré croissant, puis débit déclaré.")
+                        appendLine()
+                        relays.take(18).forEachIndexed { index, relay ->
+                            appendLine("${index + 1}. ${relay.country} (${relay.countryCode})")
+                            appendLine("   ${relay.hostName} • ${relay.ipAddress}")
+                            val ping = if (relay.pingMs > 0) "${relay.pingMs} ms" else "non communiqué"
+                            val speed = if (relay.speedBitsPerSecond > 0) String.format(java.util.Locale.US, "%.1f Mbps", relay.speedMbps) else "débit non communiqué"
+                            appendLine("   Ping déclaré : ${ping} • Débit déclaré : ${speed}")
+                            appendLine("   Sessions déclarées : ${relay.sessions}")
+                            appendLine()
+                        }
+                        append("Affichage limité aux 18 premiers résultats. Les valeurs sont celles publiées par VPN Gate, pas des tests effectués par Luci-VPN.")
+                    }
+                    relayCatalogButton.isEnabled = true
+                    relayCatalogButton.text = "Actualiser les relais publics"
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    relayCatalogText.text = "Impossible de charger le catalogue : ${error.localizedMessage ?: "erreur réseau inconnue"}. Réessaie lorsque la connexion Internet est disponible."
+                    relayCatalogButton.isEnabled = true
+                    relayCatalogButton.text = "Réessayer le chargement"
+                }
+            }
+        }
     }
 
     private fun requestVpnPermission() {
