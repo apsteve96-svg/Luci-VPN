@@ -1,26 +1,56 @@
 package com.lucivpn.app
 
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.VpnService
 import android.os.Bundle
-import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
+import com.wireguard.config.BadConfigException
 
 class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
     private lateinit var detailsText: TextView
+    private lateinit var configText: TextView
+    private lateinit var connectButton: Button
+    private lateinit var disconnectButton: Button
+    private val controller get() = (application as LuciVpnApplication).vpnController
+
+    private val configPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            contentResolver.openInputStream(uri)?.use { controller.importConfig(it) }
+                ?: throw IllegalStateException("Impossible d'ouvrir ce fichier.")
+            configText.text = "Configuration WireGuard importée (gardée en mémoire uniquement)."
+            connectButton.isEnabled = true
+            showMessage("Configuration prête. Tu peux demander la connexion.")
+        } catch (error: Exception) {
+            configText.text = "Configuration non importée."
+            showMessage("Fichier invalide ou illisible : ${error.localizedMessage ?: "erreur inconnue"}")
+        }
+    }
+
+    private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) {
+            connectTunnel()
+        } else {
+            showMessage("Autorisation VPN refusée. Aucun tunnel n'a été démarré.")
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         renderScreen()
         refreshDiagnostics()
+        connectButton.isEnabled = controller.hasConfig()
+        disconnectButton.isEnabled = controller.isConnected()
     }
 
     private fun renderScreen() {
@@ -35,11 +65,8 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(22), dp(28), dp(22), dp(24))
             setBackgroundColor(background)
         }
-
         val scroll = ScrollView(this)
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(content)
 
         content.addView(TextView(this).apply {
@@ -49,7 +76,7 @@ class MainActivity : AppCompatActivity() {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
         content.addView(TextView(this).apply {
-            text = "CONNEXION PRIVÉE  •  DIAGNOSTIC RÉSEAU"
+            text = "WIREGUARD  •  CONNEXION PRIVÉE"
             textSize = 11f
             letterSpacing = 0.08f
             setTextColor(muted)
@@ -62,60 +89,126 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(panel)
         }
         statusCard.addView(TextView(this).apply {
-            text = "ÉTAT DE LA CONNEXION"
+            text = "ÉTAT DU TUNNEL"
             textSize = 11f
             setTextColor(muted)
         })
         statusText = TextView(this).apply {
-            text = "Analyse en cours…"
+            text = "Déconnecté"
             textSize = 22f
             setTextColor(accent)
             setPadding(0, dp(9), 0, dp(5))
         }
         statusCard.addView(statusText)
         statusCard.addView(TextView(this).apply {
-            text = "Le diagnostic observe le réseau Android. Aucun tunnel VPN n'est actif pour le moment."
+            text = "Le moteur WireGuard officiel est intégré. Importe une configuration fournie par ton serveur VPN."
             textSize = 13f
             setTextColor(muted)
         })
-        content.addView(statusCard, marginParams(top = 0, bottom = 18))
+        content.addView(statusCard, marginParams(bottom = 18))
 
         content.addView(TextView(this).apply {
-            text = "DIAGNOSTIC DE L'APPAREIL"
+            text = "CONFIGURATION VPN"
             textSize = 12f
             setTextColor(white)
             setPadding(0, dp(5), 0, dp(10))
         })
+        configText = TextView(this).apply {
+            text = "Aucun fichier .conf importé."
+            textSize = 13f
+            setTextColor(muted)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setBackgroundColor(panel)
+        }
+        content.addView(configText, marginParams(bottom = 12))
 
+        val importButton = makeButton("Importer un fichier WireGuard .conf", accent, white) {
+            configPicker.launch(arrayOf("text/plain", "application/octet-stream", "*/*"))
+        }
+        content.addView(importButton, marginParams(bottom = 10))
+
+        connectButton = makeButton("Autoriser et connecter", 0xFF287D70.toInt(), white) {
+            requestVpnPermission()
+        }
+        connectButton.isEnabled = false
+        content.addView(connectButton, marginParams(bottom = 10))
+
+        disconnectButton = makeButton("Déconnecter", 0xFF343A50.toInt(), white) {
+            disconnectTunnel()
+        }
+        disconnectButton.isEnabled = false
+        content.addView(disconnectButton, marginParams(bottom = 22))
+
+        content.addView(TextView(this).apply {
+            text = "DIAGNOSTIC RÉSEAU"
+            textSize = 12f
+            setTextColor(white)
+            setPadding(0, dp(5), 0, dp(10))
+        })
         detailsText = TextView(this).apply {
-            textSize = 14f
+            textSize = 13f
             setTextColor(white)
             setPadding(dp(16), dp(16), dp(16), dp(16))
             setBackgroundColor(panel)
-            setLineSpacing(dp(7).toFloat(), 1f)
+            setLineSpacing(dp(6).toFloat(), 1f)
         }
         content.addView(detailsText, marginParams())
-
-        val refresh = Button(this).apply {
-            text = "Actualiser le diagnostic"
-            isAllCaps = false
-            setOnClickListener { refreshDiagnostics() }
-            backgroundTintList = android.content.res.ColorStateList.valueOf(accent)
-            setTextColor(white)
-        }
-        content.addView(refresh, marginParams(top = 18))
+        content.addView(makeButton("Actualiser le diagnostic", accent, white) {
+            refreshDiagnostics()
+        }, marginParams(top = 14))
 
         content.addView(TextView(this).apply {
-            text = "PROCHAINES ÉTAPES\nIP publique et fuites DNS • Sélection des pays • Tunnel WireGuard sécurisé"
-            textSize = 13f
+            text = "Sécurité : les clés privées du fichier importé ne sont ni enregistrées ni affichées par Luci-VPN. Utilise uniquement une configuration provenant d'un serveur VPN que tu es autorisé à utiliser."
+            textSize = 11f
             setTextColor(muted)
-            setPadding(0, dp(24), 0, 0)
+            setPadding(0, dp(20), 0, 0)
         })
 
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
         setContentView(root)
+    }
+
+    private fun requestVpnPermission() {
+        if (!controller.hasConfig()) {
+            configPicker.launch(arrayOf("text/plain", "application/octet-stream", "*/*"))
+            return
+        }
+        val prepareIntent: Intent? = VpnService.prepare(this)
+        if (prepareIntent != null) vpnPermission.launch(prepareIntent) else connectTunnel()
+    }
+
+    private fun connectTunnel() {
+        connectButton.isEnabled = false
+        statusText.text = "Connexion en cours…"
+        controller.connect { result ->
+            runOnUiThread {
+                connectButton.isEnabled = true
+                if (result.isSuccess) {
+                    statusText.text = "Tunnel WireGuard actif"
+                    disconnectButton.isEnabled = true
+                    showMessage("WireGuard a confirmé l'activation du tunnel.")
+                } else {
+                    statusText.text = "Connexion échouée"
+                    disconnectButton.isEnabled = false
+                    showMessage("Échec WireGuard : ${result.exceptionOrNull()?.localizedMessage ?: "erreur inconnue"}")
+                }
+            }
+        }
+    }
+
+    private fun disconnectTunnel() {
+        disconnectButton.isEnabled = false
+        statusText.text = "Déconnexion…"
+        controller.disconnect { result ->
+            runOnUiThread {
+                statusText.text = if (result.isSuccess) "Déconnecté" else "État à vérifier"
+                connectButton.isEnabled = controller.hasConfig()
+                disconnectButton.isEnabled = false
+                if (result.isFailure) showMessage("Erreur de déconnexion : ${result.exceptionOrNull()?.localizedMessage}")
+            }
+        }
     }
 
     private fun refreshDiagnostics() {
@@ -125,8 +218,7 @@ class MainActivity : AppCompatActivity() {
         val link = network?.let { manager.getLinkProperties(it) }
 
         if (network == null || capabilities == null) {
-            statusText.text = "Aucun réseau actif"
-            detailsText.text = "Réseau : indisponible\nIP publique : non vérifiée\nDNS : non disponible\nVPN Android : non détecté"
+            detailsText.text = "Réseau : indisponible\nIP publique : non vérifiée\nDNS : non disponible"
             return
         }
 
@@ -135,25 +227,37 @@ class MainActivity : AppCompatActivity() {
             if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) add("Données mobiles")
             if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) add("Ethernet")
             if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) add("VPN Android")
-        }.ifEmpty { listOf("Autre / transport non identifié") }
+        }.ifEmpty { listOf("Autre / non identifié") }
 
-        val dns = link?.dnsServers?.joinToString("\n") { it.hostAddress ?: "Adresse non disponible" }
+        val dns = link?.dnsServers?.joinToString("\n") { it.hostAddress ?: "Adresse indisponible" }
             ?.ifBlank { "Non disponible" } ?: "Non disponible"
         val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         val internet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        val vpn = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
 
-        statusText.text = if (validated) "Connexion Internet active" else "Réseau connecté, Internet non validé"
         detailsText.text = buildString {
             appendLine("Transport : ${transports.joinToString(", ")}")
-            appendLine("Accès Internet : ${if (internet) "déclaré" else "non déclaré"}")
-            appendLine("Internet validé : ${if (validated) "oui" else "non"}")
-            appendLine("VPN système détecté : ${if (vpn) "oui" else "non"}")
+            appendLine("Accès Internet déclaré : ${if (internet) "oui" else "non"}")
+            appendLine("Internet validé par Android : ${if (validated) "oui" else "non"}")
+            appendLine("VPN système détecté : ${if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) "oui" else "non"}")
             appendLine("DNS configurés :")
             append(dns)
             appendLine()
-            append("Adresse IP publique : non vérifiée (contrôle HTTPS à intégrer)")
+            append("IP publique : contrôle externe à venir")
         }
+        if (controller.isConnected()) statusText.text = "Tunnel WireGuard actif"
+    }
+
+    private fun makeButton(label: String, color: Int, textColor: Int, action: () -> Unit) =
+        Button(this).apply {
+            text = label
+            isAllCaps = false
+            setOnClickListener { action() }
+            backgroundTintList = android.content.res.ColorStateList.valueOf(color)
+            setTextColor(textColor)
+        }
+
+    private fun showMessage(message: String) {
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
     }
 
     private fun marginParams(top: Int = 0, bottom: Int = 0) =
