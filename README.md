@@ -1,44 +1,42 @@
 # Luci-VPN
 
-Luci-VPN is an Android-first network privacy and creator-access diagnostics app. The initial release establishes a native Android foundation, clear network diagnostics, and a secure path toward a WireGuard-based VPN client.
+Luci-VPN is an Android-first VPN client and creator-access diagnostics platform.
 
-## Product priorities
+## Current Android client
 
-1. Reliable VPN connectivity with explicit user consent and transparent connection status.
-2. IP, DNS, and Android network diagnostics to identify connectivity problems and leaks.
-3. Country/program availability research for creator monetization, based on current official platform rules.
-4. Payment-readiness guidance that distinguishes technical connectivity from legal eligibility, identity, residence, tax, and payout requirements.
+The app now embeds the official WireGuard Android tunnel library and supports:
+- Importing a user-provided WireGuard `.conf` file through Android's document picker.
+- Parsing the configuration with WireGuard's maintained parser.
+- Requesting the system VPN consent dialog.
+- Starting and stopping a WireGuard userspace tunnel through the official GoBackend.
+- Inspecting Android's active network transport and configured DNS servers.
 
-A VPN changes the network route and public exit IP. It does not change a person's residence, identity, tax status, or platform eligibility. Luci-VPN does not falsify GPS, SIM identity, device fingerprints, identity documents, or tax/payment details.
-
-## Repository layout
-
-- `app/`: native Android application.
-- `docs/`: architecture, security, and release notes.
-- `.github/workflows/`: Android build verification.
+Imported configurations are held in process memory only. They are not persisted by Luci-VPN and private keys are never written to logs. Select a configuration issued by a VPN server you control or are authorized to use.
 
 ## Build
 
 Requirements: JDK 17, Android SDK Platform 35, and Gradle 8.9.
 
 ```bash
-gradle assembleDebug
+gradle --no-daemon assembleDebug
 ```
 
-Install the generated APK from `app/build/outputs/apk/debug/app-debug.apk`.
+APK output: `app/build/outputs/apk/debug/app-debug.apk`.
 
-## Current implementation status
+## Important limitations
 
-The first commit is a buildable native Android foundation with an on-device network diagnostics screen and the Android VPN service declaration. It is not yet a production VPN service: a secure tunnel requires a reviewed WireGuard integration, authenticated server provisioning, key lifecycle management, and end-to-end device testing before release.
+This is a working client integration, not yet a hosted VPN service. Luci-VPN does not currently operate VPN exit servers or provision accounts. A tunnel can only connect when a valid WireGuard configuration and reachable server are supplied. Managed server selection, authenticated provisioning, external IP checks, DNS leak tests, and physical-device verification remain in the roadmap.
+
+A VPN changes the network route and public exit IP. It does not change a person's residence, identity, tax status, or platform eligibility.
 
 ## Security
 
-- Never commit private keys, VPN credentials, API tokens, signing keys, or user data.
-- VPN configuration must be obtained through an authenticated backend and stored securely.
-- Always request Android's VPN consent through `VpnService.prepare()`.
-- Do not claim a connection is active until the tunnel reports a verified connected state.
-- Keep platform eligibility guidance separate from network-location diagnostics.
+- Never commit private keys, VPN credentials, API tokens, or signing keys.
+- Use HTTPS and authenticated short-lived credentials for future server provisioning.
+- Always obtain Android's VPN consent through `VpnService.prepare()`.
+- Do not claim a tunnel is active until WireGuard reports the state change.
+- Keep creator-program eligibility guidance separate from network-location diagnostics.
 
 ## License
 
-All rights reserved until a license is selected.
+All rights reserved for Luci-VPN application code. The embedded WireGuard tunnel library is Apache-2.0 licensed.
