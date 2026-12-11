@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.LuciVpn" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">#7567F8</item>
+        <item name="colorPrimaryVariant">#5146C8</item>
+        <item name="colorSecondary">#35D6C4</item>
+        <item name="android:statusBarColor">#101322</item>
+        <item name="android:navigationBarColor">#101322</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">#101322</item>
+    </style>
+</resources>
