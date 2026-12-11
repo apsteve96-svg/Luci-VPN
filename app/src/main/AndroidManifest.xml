@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
+        android:name=".LuciVpnApplication"
         android:allowBackup="false"
         android:label="Luci-VPN"
         android:supportsRtl="true"
@@ -17,14 +18,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <service
-            android:name=".vpn.LuciVpnService"
-            android:permission="android.permission.BIND_VPN_SERVICE"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.net.VpnService" />
-            </intent-filter>
-        </service>
+        <!-- GoBackend.VpnService is contributed by the official WireGuard tunnel AAR. -->
     </application>
 </manifest>
