@@ -44,7 +44,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
-    implementation("org.apache.commons:commons-csv:1.13.0")
 
     // Official embeddable WireGuard Android tunnel engine (Apache-2.0).
     implementation("com.wireguard.android:tunnel:1.0.20260102")
