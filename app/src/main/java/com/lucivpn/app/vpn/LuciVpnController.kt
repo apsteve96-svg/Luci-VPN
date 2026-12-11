@@ -1,7 +1,6 @@
 package com.lucivpn.app.vpn
 
 import android.content.Context
-import com.lucivpn.app.R
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
@@ -35,9 +34,7 @@ class LuciVpnController(context: Context) {
     }
 
     fun importConfig(input: InputStream) {
-        input.use { stream ->
-            importedConfig = Config.parse(stream)
-        }
+        importedConfig = Config.parse(input)
     }
 
     fun hasConfig(): Boolean = importedConfig != null
