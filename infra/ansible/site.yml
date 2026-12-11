@@ -15,9 +15,8 @@
         that:
           - ansible_distribution == "Ubuntu"
           - ansible_distribution_version is version("24.04", ">=")
-          - wireguard_server_public_ipv4 is defined
-          - wireguard_server_public_ipv4 | length > 6
-          - wireguard_server_public_ipv4 != "203.0.113.10"
+          - (wireguard_server_public_ipv4 | default("") | length) > 6
+          - (wireguard_server_public_ipv4 | default("")) != "203.0.113.10"
         fail_msg: "Set a real Ubuntu 24.04+ VPS and its public IPv4 in group_vars/all.yml."
 
   tasks:
@@ -90,6 +89,20 @@
         - { direction: incoming, policy: deny }
         - { direction: outgoing, policy: allow }
         - { direction: routed, policy: deny }
+
+    - name: Allow routed VPN client traffic to the public interface
+      community.general.ufw:
+        rule: allow
+        route: true
+        interface_in: "{{ wireguard_interface }}"
+        interface_out: "{{ ansible_default_ipv4.interface }}"
+
+    - name: Allow return traffic to VPN clients
+      community.general.ufw:
+        rule: allow
+        route: true
+        interface_in: "{{ ansible_default_ipv4.interface }}"
+        interface_out: "{{ wireguard_interface }}"
 
     - name: Enable UFW
       community.general.ufw:
