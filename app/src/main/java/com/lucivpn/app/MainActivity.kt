@@ -22,6 +22,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var configText: TextView
     private lateinit var connectButton: Button
     private lateinit var disconnectButton: Button
+    private lateinit var openVpnCoreText: TextView
+    private lateinit var openVpnCoreButton: Button
     private lateinit var relayCatalogText: TextView
     private lateinit var relayCatalogButton: Button
     private val catalogExecutor = Executors.newSingleThreadExecutor()
@@ -162,6 +164,26 @@ class MainActivity : AppCompatActivity() {
         }, marginParams(top = 14))
 
         content.addView(TextView(this).apply {
+            text = "MOTEUR OPENVPN 3"
+            textSize = 12f
+            setTextColor(white)
+            setPadding(0, dp(24), 0, dp(10))
+        })
+        openVpnCoreText = TextView(this).apply {
+            text = "Le moteur OpenVPN 3 natif n'a pas encore été vérifié sur cet appareil."
+            textSize = 13f
+            setTextColor(muted)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setBackgroundColor(panel)
+            setLineSpacing(dp(5).toFloat(), 1f)
+        }
+        content.addView(openVpnCoreText, marginParams(bottom = 10))
+        openVpnCoreButton = makeButton("Vérifier le moteur OpenVPN 3", accent, white) {
+            refreshOpenVpnCore()
+        }
+        content.addView(openVpnCoreButton, marginParams(bottom = 8))
+
+        content.addView(TextView(this).apply {
             text = "RELAIS PUBLICS INTERNATIONAUX"
             textSize = 12f
             setTextColor(white)
@@ -198,6 +220,24 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
         setContentView(root)
+    }
+
+    private fun refreshOpenVpnCore() {
+        openVpnCoreButton.isEnabled = false
+        openVpnCoreButton.text = "Vérification du moteur…"
+        openVpnCoreText.text = "Chargement de la bibliothèque native et exécution de l'auto-test cryptographique."
+        catalogExecutor.execute {
+            val result = try {
+                OpenVpnNative.coreStatus()
+            } catch (error: Throwable) {
+                "Moteur OpenVPN 3 indisponible : ${error.localizedMessage ?: error.javaClass.simpleName}"
+            }
+            runOnUiThread {
+                openVpnCoreText.text = result
+                openVpnCoreButton.isEnabled = true
+                openVpnCoreButton.text = "Relancer l'auto-test OpenVPN 3"
+            }
+        }
     }
 
     private fun refreshRelayCatalog() {
