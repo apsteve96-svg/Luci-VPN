@@ -14,7 +14,6 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.lucivpn.app.catalog.VpnGateCatalog
-import com.lucivpn.app.catalog.VpnGateRelay
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
