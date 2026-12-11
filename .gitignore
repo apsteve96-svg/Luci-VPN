@@ -16,3 +16,7 @@ secrets.properties
 # Local VPN infrastructure inventory and secrets
 infra/ansible/inventory.ini
 infra/ansible/group_vars/all.yml
+
+# Rust build output and generated Android native libraries
+**/target/
+app/src/main/jniLibs/
