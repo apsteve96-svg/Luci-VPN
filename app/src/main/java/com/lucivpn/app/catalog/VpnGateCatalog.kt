@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
+import java.util.Base64
 
 data class VpnGateRelay(
     val hostName: String,
@@ -12,7 +13,8 @@ data class VpnGateRelay(
     val countryCode: String,
     val pingMs: Int,
     val speedBitsPerSecond: Long,
-    val sessions: Int
+    val sessions: Int,
+    val openVpnConfig: String
 ) {
     val speedMbps: Double
         get() = speedBitsPerSecond / 1_000_000.0
@@ -88,8 +90,18 @@ class VpnGateCatalog(
             val ip = field(row, "IP")
             val country = field(row, "CountryLong")
             val code = field(row, "CountryShort")
-            val hasOpenVpn = field(row, "OpenVPN_ConfigData_Base64").isNotBlank()
-            if (host.isBlank() || ip.isBlank() || country.isBlank() || !hasOpenVpn) {
+            val encodedConfig = field(row, "OpenVPN_ConfigData_Base64")
+            val decodedConfig = try {
+                if (encodedConfig.length < MIN_CONFIG_BASE64_LENGTH) null
+                else String(Base64.getDecoder().decode(encodedConfig), StandardCharsets.UTF_8)
+                    .takeIf { config ->
+                        config.lineSequence().any { it.trim().startsWith("client") } &&
+                            config.lineSequence().any { it.trim().startsWith("remote ") }
+                    }
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+            if (host.isBlank() || ip.isBlank() || country.isBlank() || decodedConfig == null) {
                 null
             } else {
                 VpnGateRelay(
@@ -99,7 +111,8 @@ class VpnGateCatalog(
                     countryCode = code,
                     pingMs = number(row, "Ping").coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
                     speedBitsPerSecond = number(row, "Speed").coerceAtLeast(0L),
-                    sessions = number(row, "NumVpnSessions").coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+                    sessions = number(row, "NumVpnSessions").coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                    openVpnConfig = decodedConfig
                 )
             }
         }.distinctBy { it.hostName to it.ipAddress }
@@ -137,5 +150,6 @@ class VpnGateCatalog(
     companion object {
         const val OFFICIAL_API = "https://www.vpngate.net/api/iphone/"
         private const val MAX_RESPONSE_BYTES = 25 * 1024 * 1024
+        private const val MIN_CONFIG_BASE64_LENGTH = 150
     }
 }
