@@ -11,6 +11,8 @@ The app now embeds the official WireGuard Android tunnel library and supports:
 - Starting and stopping a WireGuard userspace tunnel through the official GoBackend.
 - Inspecting Android's active network transport and configured DNS servers.
 - Loading the live public OpenVPN relay directory from the official VPN Gate CSV API over HTTPS.
+- Selecting a country from the live relay catalogue and choosing an individual relay in that country.
+- Connecting directly to the selected VPN Gate relay through the OpenVPN 3 Android service, using the public `vpn` / `vpn` credentials only when the profile requests username/password authentication.
 - Displaying relay country, host, IP address, and upstream-reported ping, speed, and session count.
 - Packaging the source-built OpenVPN 3 Core native library for ARM64 and ARMv7 Android devices.
 - Running OpenVPN 3 Core sessions inside a dedicated Android `VpnService` foreground service.
@@ -34,7 +36,7 @@ APK output: `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Important limitations
 
-This is a working WireGuard client integration with a read-only public relay catalogue; it is not yet a complete multi-protocol VPN service. Luci-VPN does not currently operate VPN exit servers or provision accounts. The VPN Gate directory is supplied by volunteer operators and its published ping/speed values are not independently verified by Luci-VPN. The OpenVPN 3 Core library is built from source and packaged for ARM64/ARMv7. The Android adapter implements the Core `TunBuilder` and socket-protection callbacks through a dedicated foreground `VpnService`; imported `.ovpn` profiles can be passed to Core in memory and stopped through the native control handle. VPN Gate relays are still discovery-only: the app does not yet transform VPN Gate's published OpenVPN profiles into selectable one-tap sessions. Per-relay tunnel verification, external IP checks, DNS leak tests, and physical-device verification remain in the roadmap.
+The app now includes a country selector and a per-country relay selector backed by the live VPN Gate directory. Selecting a relay loads its OpenVPN profile in memory and starts the Android OpenVPN 3 service after system consent. VPN Gate relays are operated by volunteers, can disappear or refuse connections, and their published ping/speed values are not independently verified by Luci-VPN. Successful compilation and a real device connection are still required before this integration can be considered production-verified. Luci-VPN does not operate these exit servers or guarantee their availability. Per-relay tunnel verification, external IP checks, DNS leak tests, and physical-device verification remain to be completed.
 
 A VPN changes the network route and public exit IP. It does not change a person's residence, identity, tax status, or platform eligibility.
 
