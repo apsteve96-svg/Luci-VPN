@@ -124,8 +124,7 @@ impl AndroidCallbacks {
             env.call_method(
                 self.service.as_obj(), "nativeTeardown", "(Z)V",
                 &[JValue::Bool(disconnect as u8)]
-            )?;
-            Ok(())
+            ).map(|_| ())
         });
     }
 }
