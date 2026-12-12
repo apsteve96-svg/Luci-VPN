@@ -14,6 +14,8 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.lucivpn.app.catalog.VpnGateCatalog
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
@@ -26,6 +28,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var openVpnCoreButton: Button
     private lateinit var relayCatalogText: TextView
     private lateinit var relayCatalogButton: Button
+    private var publicIpStatus: String = "non vérifiée"
     private val catalogExecutor = Executors.newSingleThreadExecutor()
     private val controller get() = (application as LuciVpnApplication).vpnController
 
@@ -162,6 +165,9 @@ class MainActivity : AppCompatActivity() {
         content.addView(makeButton("Actualiser le diagnostic", accent, white) {
             refreshDiagnostics()
         }, marginParams(top = 14))
+        content.addView(makeButton("Vérifier l’IP publique", accent, white) {
+            checkPublicIp()
+        }, marginParams(top = 10))
 
         content.addView(TextView(this).apply {
             text = "MOTEUR OPENVPN 3"
@@ -319,6 +325,39 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun checkPublicIp() {
+        publicIpStatus = "vérification en cours…"
+        refreshDiagnostics()
+        catalogExecutor.execute {
+            val result = try {
+                val connection = (URL("https://api.ipify.org").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 8_000
+                    readTimeout = 8_000
+                    setRequestProperty("Accept", "text/plain")
+                    setRequestProperty("Cache-Control", "no-cache")
+                    instanceFollowRedirects = false
+                }
+                try {
+                    if (connection.responseCode !in 200..299) {
+                        throw IllegalStateException("Service IP indisponible (HTTP \${connection.responseCode}).")
+                    }
+                    connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().trim() }
+                        .takeIf { it.matches(Regex("[0-9a-fA-F:.]{3,45}")) }
+                        ?: throw IllegalStateException("Réponse IP invalide.")
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (error: Exception) {
+                "échec : \${error.localizedMessage ?: error.javaClass.simpleName}"
+            }
+            runOnUiThread {
+                publicIpStatus = result
+                refreshDiagnostics()
+            }
+        }
+    }
+
     private fun refreshDiagnostics() {
         val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val network = manager.activeNetwork
@@ -350,7 +389,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("DNS configurés :")
             append(dns)
             appendLine()
-            append("IP publique : contrôle externe à venir")
+            append("IP publique : $publicIpStatus")
         }
         if (controller.isConnected()) statusText.text = "Tunnel WireGuard actif"
     }
