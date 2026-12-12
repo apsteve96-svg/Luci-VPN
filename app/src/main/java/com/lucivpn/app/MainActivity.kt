@@ -340,7 +340,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 try {
                     if (connection.responseCode !in 200..299) {
-                        throw IllegalStateException("Service IP indisponible (HTTP \${connection.responseCode}).")
+                        throw IllegalStateException("Service IP indisponible (HTTP ${connection.responseCode}).")
                     }
                     connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().trim() }
                         .takeIf { it.matches(Regex("[0-9a-fA-F:.]{3,45}")) }
@@ -349,7 +349,7 @@ class MainActivity : AppCompatActivity() {
                     connection.disconnect()
                 }
             } catch (error: Exception) {
-                "échec : \${error.localizedMessage ?: error.javaClass.simpleName}"
+                "échec : ${error.localizedMessage ?: error.javaClass.simpleName}"
             }
             runOnUiThread {
                 publicIpStatus = result
