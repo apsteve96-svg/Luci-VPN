@@ -11,7 +11,8 @@
 - [x] Import and parse a user-provided WireGuard .conf file.
 - [x] Connect and disconnect through the official GoBackend.
 - [x] Keep imported tunnel configuration in memory only; do not log private keys.
-- [ ] Run CI and resolve any dependency/build issues.
+- [x] Add automated VPN Gate catalog parser tests and run them in CI.
+- [ ] Complete a clean CI run with Rust 1.89 and resolve any remaining native build issues.
 - [ ] Test real tunnel establishment and traffic routing on a physical Android device.
 - [ ] Implement secure backend provisioning and a managed server inventory.
 
