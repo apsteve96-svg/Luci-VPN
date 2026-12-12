@@ -1,10 +1,10 @@
 package com.lucivpn.app
 
+import android.net.VpnService
+
 /**
- * JNI entry point for the source-built OpenVPN 3 Core bridge.
- *
- * The native library is built from source by the Android CI workflow for each
- * supported Android ABI and is packaged from app/src/main/jniLibs.
+ * JNI interface to the source-built OpenVPN 3 Core.
+ * Profiles and credentials are passed in memory and are never logged or persisted.
  */
 object OpenVpnNative {
     init {
@@ -12,4 +12,6 @@ object OpenVpnNative {
     }
 
     external fun coreStatus(): String
+    external fun runOpenVpn(service: VpnService, profile: String): String
+    external fun stopOpenVpn()
 }

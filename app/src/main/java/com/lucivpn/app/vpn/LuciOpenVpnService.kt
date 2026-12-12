@@ -1,0 +1,193 @@
+package com.lucivpn.app.vpn
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Intent
+import android.net.VpnService
+import android.os.Build
+import android.os.IBinder
+import android.system.OsConstants
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import android.net.IpPrefix
+import java.net.InetAddress
+import java.util.concurrent.Executors
+
+/**
+ * OpenVPN 3 platform adapter. OpenVPN Core calls the native* methods from its
+ * connection thread; all VpnService.Builder operations are serialized here.
+ */
+class LuciOpenVpnService : VpnService() {
+    @Volatile private var tunnelBuilder: Builder? = null
+    private val worker = Executors.newSingleThreadExecutor()
+    @Volatile private var running = false
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                OpenVpnNative.stopOpenVpn()
+                return START_NOT_STICKY
+            }
+            ACTION_CONNECT -> {
+                val profile = intent.getStringExtra(EXTRA_PROFILE)
+                if (profile.isNullOrBlank()) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                if (running) return START_NOT_STICKY
+                running = true
+                startForeground(NOTIFICATION_ID, notification("Préparation du tunnel OpenVPN…"))
+                worker.execute {
+                    val result = try {
+                        OpenVpnNative.runOpenVpn(this, profile)
+                    } catch (error: Throwable) {
+                        "Erreur OpenVPN : ${error.localizedMessage ?: error.javaClass.simpleName}"
+                    }
+                    running = false
+                    updateNotification(result.take(180))
+                    stopForeground(STOP_FOREGROUND_DETACH)
+                    stopSelf(startId)
+                }
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    @Synchronized fun nativeNewTunnel(): Boolean {
+        return try {
+            tunnelBuilder = Builder().setSession("Luci-VPN • OpenVPN")
+            true
+        } catch (_: Exception) { false }
+    }
+
+    fun nativeSetLayer(layer: Int): Boolean = layer == 3
+
+    fun nativeSetRemoteAddress(address: String, ipv6: Boolean): Boolean =
+        address.isNotBlank()
+
+    @Synchronized fun nativeAddAddress(address: String, prefix: Int, gateway: String, ipv6: Boolean, net30: Boolean): Boolean {
+        return try {
+            val b = tunnelBuilder ?: return false
+            b.addAddress(address, prefix)
+            true
+        } catch (_: Exception) { false }
+    }
+
+    @Synchronized fun nativeRerouteGateway(ipv4: Boolean, ipv6: Boolean, flags: Int): Boolean {
+        return try {
+            val b = tunnelBuilder ?: return false
+            if (ipv4) b.addRoute("0.0.0.0", 0)
+            if (ipv6) b.addRoute("::", 0)
+            true
+        } catch (_: Exception) { false }
+    }
+
+    @Synchronized fun nativeAddRoute(address: String, prefix: Int, metric: Int, ipv6: Boolean): Boolean {
+        return try {
+            tunnelBuilder?.addRoute(address, prefix) != null
+        } catch (_: Exception) { false }
+    }
+
+    @Synchronized fun nativeExcludeRoute(address: String, prefix: Int, metric: Int, ipv6: Boolean): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                tunnelBuilder?.excludeRoute(IpPrefix(InetAddress.getByName(address), prefix)) != null
+            } else {
+                // OpenVPN Core's route-emulation mode handles exclusions on older Android.
+                true
+            }
+        } catch (_: Exception) { false }
+    }
+
+    @Synchronized fun nativeSetDnsServer(address: String): Boolean {
+        return try {
+            tunnelBuilder?.addDnsServer(address) != null
+        } catch (_: Exception) { false }
+    }
+
+    @Synchronized fun nativeSetMtu(mtu: Int): Boolean {
+        return try {
+            if (mtu in 576..9000) tunnelBuilder?.setMtu(mtu) != null else false
+        } catch (_: Exception) { false }
+    }
+
+    @Synchronized fun nativeSetSessionName(name: String): Boolean {
+        return try {
+            tunnelBuilder?.setSession(name.take(64)) != null
+        } catch (_: Exception) { false }
+    }
+
+    @Synchronized fun nativeSetAllowFamily(family: Int, allow: Boolean): Boolean {
+        return try {
+            tunnelBuilder?.allowFamily(family, allow) != null
+        } catch (_: Exception) { false }
+    }
+
+    fun nativeSetAllowLocalDns(allow: Boolean): Boolean = true
+
+    @Synchronized fun nativeEstablish(): Int {
+        return try {
+            val descriptor = tunnelBuilder?.establish() ?: return -1
+            tunnelBuilder = null
+            descriptor.detachFd()
+        } catch (_: Exception) { -1 }
+    }
+
+    @Synchronized fun nativeTeardown(disconnect: Boolean) {
+        tunnelBuilder = null
+    }
+
+    fun nativeProtect(fd: Int): Boolean = protect(fd)
+
+    fun nativeOnOpenVpnEvent(eventName: String) {
+        updateNotification("OpenVPN : ${eventName.take(100)}")
+    }
+
+    override fun onRevoke() {
+        OpenVpnNative.stopOpenVpn()
+        stopSelf()
+        super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        OpenVpnNative.stopOpenVpn()
+        worker.shutdown()
+        tunnelBuilder = null
+        super.onDestroy()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(CHANNEL_ID, "Luci-VPN", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    private fun notification(message: String): Notification =
+        NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle("Luci-VPN • OpenVPN")
+            .setContentText(message)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+
+    private fun updateNotification(message: String) {
+        getSystemService(NotificationManager::class.java)
+            .notify(NOTIFICATION_ID, notification(message))
+    }
+
+    companion object {
+        const val ACTION_CONNECT = "com.lucivpn.app.OPENVPN_CONNECT"
+        const val ACTION_STOP = "com.lucivpn.app.OPENVPN_STOP"
+        const val EXTRA_PROFILE = "openvpn_profile"
+        private const val CHANNEL_ID = "luci_openvpn"
+        private const val NOTIFICATION_ID = 4207
+    }
+}
