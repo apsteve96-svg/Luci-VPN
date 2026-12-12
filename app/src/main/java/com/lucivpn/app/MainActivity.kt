@@ -617,7 +617,7 @@ class MainActivity : AppCompatActivity() {
                 appendLine("Résultat IPv6 : $ipv6Assessment")
                 appendLine()
                 appendLine("CONFIGURATION DNS DU RÉSEAU ACTIF")
-                appendLine(if (dnsServers.isEmpty()) "Serveurs DNS : non exposés par Android" else dnsServers.joinToString("\\n"))
+                appendLine(if (dnsServers.isEmpty()) "Serveurs DNS : non exposés par Android" else dnsServers.joinToString("\n"))
                 appendLine("Interprétation : ces adresses sont la configuration DNS rapportée par Android. Cela ne constitue pas, à lui seul, une preuve qu'aucune requête DNS ne fuit.")
                 appendLine()
                 append("Limite : ce test vérifie la sortie IP et les DNS déclarés par Android. Une certification complète des fuites DNS nécessite un test externe spécialisé et une validation sur l'appareil.")
