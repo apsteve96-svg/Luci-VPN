@@ -13,6 +13,9 @@ The app now embeds the official WireGuard Android tunnel library and supports:
 - Loading the live public OpenVPN relay directory from the official VPN Gate CSV API over HTTPS.
 - Displaying relay country, host, IP address, and upstream-reported ping, speed, and session count.
 - Packaging the source-built OpenVPN 3 Core native library for ARM64 and ARMv7 Android devices.
+- Running OpenVPN 3 Core sessions inside a dedicated Android `VpnService` foreground service.
+- Importing in-memory `.ovpn` profiles, routing IPv4/IPv6 and DNS through Android's TUN builder, and protecting the OpenVPN transport socket with `VpnService.protect(fd)`.
+- Stopping the native OpenVPN session through its thread-safe Core control handle.
 - Running the OpenVPN 3 native crypto self-test from the Android app.
 - JVM unit tests for VPN Gate CSV parsing, malformed profiles, sorting, and duplicate relays.
 
@@ -31,7 +34,7 @@ APK output: `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Important limitations
 
-This is a working WireGuard client integration with a read-only public relay catalogue; it is not yet a complete multi-protocol VPN service. Luci-VPN does not currently operate VPN exit servers or provision accounts. The VPN Gate directory is supplied by volunteer operators and its published ping/speed values are not independently verified by Luci-VPN. The OpenVPN 3 Core library is now built from source and packaged for ARM64/ARMv7, with an in-app native crypto self-test. However, its Android VpnService TUN callbacks and connection lifecycle are not yet wired; VPN Gate relays are still discovery-only and cannot yet be connected from the app. Per-relay tunnel verification, external IP checks, DNS leak tests, and physical-device verification remain in the roadmap.
+This is a working WireGuard client integration with a read-only public relay catalogue; it is not yet a complete multi-protocol VPN service. Luci-VPN does not currently operate VPN exit servers or provision accounts. The VPN Gate directory is supplied by volunteer operators and its published ping/speed values are not independently verified by Luci-VPN. The OpenVPN 3 Core library is built from source and packaged for ARM64/ARMv7. The Android adapter implements the Core `TunBuilder` and socket-protection callbacks through a dedicated foreground `VpnService`; imported `.ovpn` profiles can be passed to Core in memory and stopped through the native control handle. VPN Gate relays are still discovery-only: the app does not yet transform VPN Gate's published OpenVPN profiles into selectable one-tap sessions. Per-relay tunnel verification, external IP checks, DNS leak tests, and physical-device verification remain in the roadmap.
 
 A VPN changes the network route and public exit IP. It does not change a person's residence, identity, tax status, or platform eligibility.
 

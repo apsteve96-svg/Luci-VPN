@@ -14,6 +14,7 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.lucivpn.app.catalog.VpnGateCatalog
+import com.lucivpn.app.vpn.LuciOpenVpnService
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -28,6 +29,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var openVpnCoreButton: Button
     private lateinit var relayCatalogText: TextView
     private lateinit var relayCatalogButton: Button
+    private lateinit var openVpnConfigText: TextView
+    private lateinit var openVpnStatusText: TextView
+    private lateinit var connectOpenVpnButton: Button
+    private var openVpnProfile: String? = null
+    private var openVpnRequested: Boolean = false
     private var publicIpStatus: String = "non vérifiée"
     private val catalogExecutor = Executors.newSingleThreadExecutor()
     private val controller get() = (application as LuciVpnApplication).vpnController
@@ -46,6 +52,30 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val openVpnPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val profile = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: throw IllegalStateException("Impossible de lire le profil.")
+            require(profile.isNotBlank() && profile.length <= 2_000_000) { "Profil vide ou trop volumineux." }
+            require(profile.contains("client") || profile.contains("<connection>")) { "Ce fichier ne ressemble pas à un profil client OpenVPN." }
+            openVpnProfile = profile
+            openVpnConfigText.text = "Profil .ovpn importé en mémoire. Il ne sera pas enregistré par Luci-VPN."
+            connectOpenVpnButton.isEnabled = true
+            showMessage("Profil OpenVPN prêt.")
+        } catch (error: Exception) {
+            openVpnProfile = null
+            openVpnConfigText.text = "Aucun profil OpenVPN valide importé."
+            connectOpenVpnButton.isEnabled = false
+            showMessage("Import OpenVPN impossible : ${error.localizedMessage ?: "erreur inconnue"}")
+        }
+    }
+
+    private val openVpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) startOpenVpnService()
+        else showMessage("Autorisation VPN Android refusée. OpenVPN n'a pas été démarré.")
+    }
+
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) {
             connectTunnel()
@@ -60,6 +90,7 @@ class MainActivity : AppCompatActivity() {
         refreshDiagnostics()
         connectButton.isEnabled = controller.hasConfig()
         disconnectButton.isEnabled = controller.isConnected()
+        connectOpenVpnButton.isEnabled = openVpnProfile != null
     }
 
     private fun renderScreen() {
@@ -147,6 +178,40 @@ class MainActivity : AppCompatActivity() {
         }
         disconnectButton.isEnabled = false
         content.addView(disconnectButton, marginParams(bottom = 22))
+
+        content.addView(TextView(this).apply {
+            text = "OPENVPN 3 • CONNEXION ANDROID"
+            textSize = 12f
+            setTextColor(white)
+            setPadding(0, dp(5), 0, dp(10))
+        })
+        openVpnConfigText = TextView(this).apply {
+            text = "Aucun profil .ovpn importé."
+            textSize = 13f
+            setTextColor(muted)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setBackgroundColor(panel)
+        }
+        content.addView(openVpnConfigText, marginParams(bottom = 10))
+        content.addView(makeButton("Importer un profil OpenVPN .ovpn", accent, white) {
+            openVpnPicker.launch(arrayOf("application/x-openvpn-profile", "text/plain", "application/octet-stream", "*/*"))
+        }, marginParams(bottom = 10))
+        connectOpenVpnButton = makeButton("Autoriser et connecter OpenVPN", 0xFF287D70.toInt(), white) {
+            requestOpenVpnPermission()
+        }
+        connectOpenVpnButton.isEnabled = false
+        content.addView(connectOpenVpnButton, marginParams(bottom = 10))
+        content.addView(makeButton("Arrêter le tunnel OpenVPN", 0xFF343A50.toInt(), white) {
+            stopOpenVpnService()
+        }, marginParams(bottom = 10))
+        openVpnStatusText = TextView(this).apply {
+            text = "OpenVPN déconnecté"
+            textSize = 12f
+            setTextColor(muted)
+            setPadding(0, dp(4), 0, dp(18))
+        }
+        content.addView(openVpnStatusText)
+
 
         content.addView(TextView(this).apply {
             text = "DIAGNOSTIC RÉSEAU"
@@ -290,7 +355,53 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun requestOpenVpnPermission() {
+        val profile = openVpnProfile
+        if (profile.isNullOrBlank()) {
+            openVpnPicker.launch(arrayOf("application/x-openvpn-profile", "text/plain", "application/octet-stream", "*/*"))
+            return
+        }
+        if (controller.isConnected()) {
+            showMessage("Déconnecte d'abord le tunnel WireGuard : Android n'autorise qu'un VPN actif à la fois.")
+            return
+        }
+        val permissionIntent = VpnService.prepare(this)
+        if (permissionIntent != null) openVpnPermission.launch(permissionIntent) else startOpenVpnService()
+    }
+
+    private fun startOpenVpnService() {
+        val profile = openVpnProfile ?: return
+        val serviceIntent = Intent(this, LuciOpenVpnService::class.java).apply {
+            action = LuciOpenVpnService.ACTION_CONNECT
+            putExtra(LuciOpenVpnService.EXTRA_PROFILE, profile)
+        }
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
+            openVpnRequested = true
+            openVpnStatusText.text = "Démarrage demandé. L'état réel sera affiché dans la notification Luci-VPN."
+            showMessage("Service VPN Android lancé. Le résultat de la négociation sera indiqué par notification.")
+        } catch (error: Exception) {
+            openVpnRequested = false
+            showMessage("Impossible de démarrer le service VPN : ${error.localizedMessage}")
+        }
+    }
+
+    private fun stopOpenVpnService() {
+        val serviceIntent = Intent(this, LuciOpenVpnService::class.java).setAction(LuciOpenVpnService.ACTION_STOP)
+        try {
+            startService(serviceIntent)
+            openVpnRequested = false
+            openVpnStatusText.text = "Arrêt demandé au moteur OpenVPN."
+        } catch (error: Exception) {
+            showMessage("Arrêt OpenVPN impossible : ${error.localizedMessage}")
+        }
+    }
+
     private fun requestVpnPermission() {
+        if (openVpnRequested) {
+            showMessage("Arrête d'abord OpenVPN : Android n'autorise qu'un VPN actif à la fois.")
+            return
+        }
         if (!controller.hasConfig()) {
             configPicker.launch(arrayOf("text/plain", "application/octet-stream", "*/*"))
             return

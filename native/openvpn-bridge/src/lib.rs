@@ -30,7 +30,7 @@ impl AndroidCallbacks {
         f(&mut env).ok()
     }
 
-    fn call_bool(&self, name: &str, signature: &str, args: &[JValue]) -> bool {
+    fn call_bool(&self, name: &str, signature: &str, args: &[JValue<'_, '_>]) -> bool {
         self.with_env(|env| env.call_method(self.service.as_obj(), name, signature, args)?.z())
             .unwrap_or(false)
     }
@@ -158,8 +158,8 @@ impl TunBuilder for AndroidCallbacks {
     fn set_allow_family(&self, family: i32, allow: bool) -> bool {
         self.call_int_bool("nativeSetAllowFamily", family, allow)
     }
-    fn set_allow_local_dns(&self, allow: bool) {
-        let _ = self.call_int_bool("nativeSetAllowLocalDns", 0, allow);
+    fn set_allow_local_dns(&self, allow: bool) -> bool {
+        self.with_env(|env| env.call_method(self.service.as_obj(), "nativeSetAllowLocalDns", "(Z)Z", &[JValue::Bool(allow as u8)])?.z()).unwrap_or(false)
     }
     fn establish(&self) -> i32 { AndroidCallbacks::establish(self) }
     fn teardown(&self, disconnect: bool) { AndroidCallbacks::teardown(self, disconnect) }
