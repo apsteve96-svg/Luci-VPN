@@ -42,21 +42,41 @@ jobs:
       - name: Set up Rust for Android
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: '1.88.0'
+          toolchain: '1.89.0'
           targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Verify native toolchain
+        run: |
+          rustc --version
+          cargo --version
+          test -d "$ANDROID_HOME/ndk/27.2.12479018"
+          LIBCLANG_FILE="$(find /usr -name 'libclang.so' -print -quit)"
+          if [ -z "$LIBCLANG_FILE" ]; then
+            echo "libclang.so was not found after installing libclang-dev" >&2
+            exit 1
+          fi
+          echo "LIBCLANG_PATH=$(dirname "$LIBCLANG_FILE")" >> "$GITHUB_ENV"
 
       - name: Build OpenVPN 3 native bridge
         working-directory: native/openvpn-bridge
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
-          export LIBCLANG_PATH="$(dirname "$(find /usr -name libclang.so -print -quit)")"
           echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
-          echo "LIBCLANG_PATH=$LIBCLANG_PATH" >> "$GITHUB_ENV"
           cargo install cargo-ndk --locked
           cargo ndk -t arm64-v8a -t armeabi-v7a -o ../../app/src/main/jniLibs build --release
 
+      - name: Verify packaged native libraries
+        run: |
+          test -s app/src/main/jniLibs/arm64-v8a/libluci_openvpn.so
+          test -s app/src/main/jniLibs/armeabi-v7a/libluci_openvpn.so
+          file app/src/main/jniLibs/arm64-v8a/libluci_openvpn.so
+          file app/src/main/jniLibs/armeabi-v7a/libluci_openvpn.so
+
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
+
+      - name: Verify APK output
+        run: test -s app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
