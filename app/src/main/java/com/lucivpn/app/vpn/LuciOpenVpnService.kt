@@ -124,7 +124,12 @@ class LuciOpenVpnService : VpnService() {
 
     @Synchronized fun nativeSetAllowFamily(family: Int, allow: Boolean): Boolean {
         return try {
-            tunnelBuilder?.allowFamily(family, allow) != null
+            val builder = tunnelBuilder ?: return false
+            // Android exposes allowFamily(int), not allowFamily(int, boolean).
+            // Calling it opts this address family out of the VPN; false leaves
+            // the default routing policy unchanged.
+            if (allow) builder.allowFamily(family)
+            true
         } catch (_: Exception) { false }
     }
 
