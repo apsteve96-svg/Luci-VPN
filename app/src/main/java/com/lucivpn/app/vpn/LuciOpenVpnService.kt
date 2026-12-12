@@ -1,16 +1,15 @@
 package com.lucivpn.app.vpn
 
+import com.lucivpn.app.OpenVpnNative
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
 import android.net.VpnService
 import android.os.Build
-import android.os.IBinder
-import android.system.OsConstants
-import android.util.Log
-import androidx.core.app.NotificationCompat
 import android.net.IpPrefix
+import androidx.core.app.NotificationCompat
 import java.net.InetAddress
 import java.util.concurrent.Executors
 
