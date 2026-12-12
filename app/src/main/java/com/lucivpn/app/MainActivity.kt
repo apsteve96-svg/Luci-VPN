@@ -44,6 +44,8 @@ class MainActivity : AppCompatActivity() {
     private var openVpnProfile: String? = null
     private var openVpnRequested: Boolean = false
     private var publicIpStatus: String = "non vérifiée"
+    private var baselineIpv4: String? = null
+    private var baselineIpv6: String? = null
     private val catalogExecutor = Executors.newSingleThreadExecutor()
     private val controller get() = (application as LuciVpnApplication).vpnController
 
@@ -242,6 +244,12 @@ class MainActivity : AppCompatActivity() {
         }, marginParams(top = 14))
         content.addView(makeButton("Vérifier l’IP publique", accent, white) {
             checkPublicIp()
+        }, marginParams(top = 10))
+        content.addView(makeButton("Enregistrer le réseau avant VPN", accent, white) {
+            captureNetworkBaseline()
+        }, marginParams(top = 10))
+        content.addView(makeButton("Tester trafic, DNS et fuites IPv6", 0xFF287D70.toInt(), white) {
+            runLeakDiagnostics()
         }, marginParams(top = 10))
         content.addView(TextView(this).apply {
             text = "Cette vérification envoie une requête HTTPS à api.ipify.org pour connaître l’adresse IP de sortie. Elle n’est effectuée que lorsque tu appuies sur ce bouton."
@@ -518,35 +526,105 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun fetchPublicIp(endpoint: String): String? {
+        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 7_000
+            readTimeout = 7_000
+            setRequestProperty("Accept", "text/plain")
+            setRequestProperty("Cache-Control", "no-cache, no-store")
+            setRequestProperty("Pragma", "no-cache")
+            instanceFollowRedirects = false
+        }
+        return try {
+            if (connection.responseCode !in 200..299) return null
+            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().trim() }
+                .takeIf { it.matches(Regex("[0-9a-fA-F:.]{3,45}")) }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private fun checkPublicIp() {
         publicIpStatus = "vérification en cours…"
         refreshDiagnostics()
         catalogExecutor.execute {
             val result = try {
-                val connection = (URL("https://api.ipify.org").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 8_000
-                    readTimeout = 8_000
-                    setRequestProperty("Accept", "text/plain")
-                    setRequestProperty("Cache-Control", "no-cache")
-                    instanceFollowRedirects = false
-                }
-                try {
-                    if (connection.responseCode !in 200..299) {
-                        throw IllegalStateException("Service IP indisponible (HTTP ${connection.responseCode}).")
-                    }
-                    connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().trim() }
-                        .takeIf { it.matches(Regex("[0-9a-fA-F:.]{3,45}")) }
-                        ?: throw IllegalStateException("Réponse IP invalide.")
-                } finally {
-                    connection.disconnect()
-                }
+                fetchPublicIp("https://api.ipify.org") ?: "non disponible"
             } catch (error: Exception) {
                 "échec : ${error.localizedMessage ?: error.javaClass.simpleName}"
             }
             runOnUiThread {
                 publicIpStatus = result
                 refreshDiagnostics()
+            }
+        }
+    }
+
+    private fun captureNetworkBaseline() {
+        detailsText.text = "Mesure du réseau actuel avant VPN…"
+        catalogExecutor.execute {
+            val ipv4 = try { fetchPublicIp("https://api.ipify.org") } catch (_: Exception) { null }
+            val ipv6 = try { fetchPublicIp("https://api6.ipify.org") } catch (_: Exception) { null }
+            runOnUiThread {
+                baselineIpv4 = ipv4
+                baselineIpv6 = ipv6
+                detailsText.text = buildString {
+                    appendLine("RÉFÉRENCE AVANT VPN")
+                    appendLine("IPv4 : ${ipv4 ?: "non accessible"}")
+                    append("IPv6 : ${ipv6 ?: "non accessible"}")
+                    appendLine()
+                    appendLine()
+                    append("Connecte-toi ensuite au VPN et lance le test complet. Ces adresses servent uniquement de comparaison locale et ne sont pas enregistrées sur un serveur.")
+                }
+            }
+        }
+    }
+
+    private fun runLeakDiagnostics() {
+        detailsText.text = "Test en cours : requêtes IPv4/IPv6 et lecture de la configuration DNS du réseau actif…"
+        catalogExecutor.execute {
+            val ipv4 = try { fetchPublicIp("https://api.ipify.org") } catch (_: Exception) { null }
+            val ipv6 = try { fetchPublicIp("https://api6.ipify.org") } catch (_: Exception) { null }
+            val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val network = manager.activeNetwork
+            val capabilities = network?.let { manager.getNetworkCapabilities(it) }
+            val link = network?.let { manager.getLinkProperties(it) }
+            val isVpn = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            val dnsServers = link?.dnsServers?.mapNotNull { it.hostAddress }?.distinct().orEmpty()
+            val ipv4Assessment = when {
+                ipv4 == null -> "indéterminée (service de test inaccessible)"
+                baselineIpv4 == null -> "adresse mesurée, mais aucune référence avant VPN"
+                ipv4 != baselineIpv4 -> "adresse différente de la référence (sortie modifiée)"
+                else -> "identique à la référence : sortie VPN non démontrée, vérifier le routage"
+            }
+            val ipv6Assessment = when {
+                ipv6 == null && baselineIpv6 == null -> "aucune IPv6 détectée avant ou pendant le test"
+                ipv6 == null -> "IPv6 non joignable pendant le VPN (aucune fuite IPv6 observée par ce test)"
+                baselineIpv6 != null && ipv6 == baselineIpv6 -> "ALERTE : IPv6 identique à la référence, fuite possible"
+                baselineIpv6 != null && ipv6 != baselineIpv6 -> "IPv6 différente de la référence ; vérifier qu'elle est bien routée dans le tunnel"
+                isVpn -> "IPv6 accessible via le réseau VPN ; le test ne peut pas certifier à lui seul l'absence de fuite"
+                else -> "IPv6 accessible sans transport VPN détecté"
+            }
+            val report = buildString {
+                appendLine("DIAGNOSTIC DE TRAFIC")
+                appendLine("Transport VPN Android : ${if (isVpn) "détecté" else "non détecté"}")
+                appendLine("IPv4 publique actuelle : ${ipv4 ?: "non accessible"}")
+                appendLine("Comparaison IPv4 : $ipv4Assessment")
+                appendLine()
+                appendLine("DIAGNOSTIC IPv6")
+                appendLine("IPv6 publique actuelle : ${ipv6 ?: "non accessible"}")
+                appendLine("Résultat IPv6 : $ipv6Assessment")
+                appendLine()
+                appendLine("CONFIGURATION DNS DU RÉSEAU ACTIF")
+                appendLine(if (dnsServers.isEmpty()) "Serveurs DNS : non exposés par Android" else dnsServers.joinToString("\\n"))
+                appendLine("Interprétation : ces adresses sont la configuration DNS rapportée par Android. Cela ne constitue pas, à lui seul, une preuve qu'aucune requête DNS ne fuit.")
+                appendLine()
+                append("Limite : ce test vérifie la sortie IP et les DNS déclarés par Android. Une certification complète des fuites DNS nécessite un test externe spécialisé et une validation sur l'appareil.")
+            }
+            runOnUiThread {
+                publicIpStatus = ipv4 ?: "non accessible"
+                detailsText.text = report
             }
         }
     }
