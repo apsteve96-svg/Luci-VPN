@@ -7,13 +7,17 @@ import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Bundle
 import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.AdapterView
+import android.widget.Spinner
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.lucivpn.app.catalog.VpnGateCatalog
+import com.lucivpn.app.catalog.VpnGateRelay
 import com.lucivpn.app.vpn.LuciOpenVpnService
 import java.net.HttpURLConnection
 import java.net.URL
@@ -29,6 +33,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var openVpnCoreButton: Button
     private lateinit var relayCatalogText: TextView
     private lateinit var relayCatalogButton: Button
+    private lateinit var countrySpinner: Spinner
+    private lateinit var relaySpinner: Spinner
+    private lateinit var connectSelectedRelayButton: Button
+    private var availableRelays: List<VpnGateRelay> = emptyList()
+    private var openVpnUseVpnGateCredentials: Boolean = false
     private lateinit var openVpnConfigText: TextView
     private lateinit var openVpnStatusText: TextView
     private lateinit var connectOpenVpnButton: Button
@@ -60,6 +69,7 @@ class MainActivity : AppCompatActivity() {
             require(profile.isNotBlank() && profile.length <= 2_000_000) { "Profil vide ou trop volumineux." }
             require(profile.contains("client") || profile.contains("<connection>")) { "Ce fichier ne ressemble pas à un profil client OpenVPN." }
             openVpnProfile = profile
+            openVpnUseVpnGateCredentials = false
             openVpnConfigText.text = "Profil .ovpn importé en mémoire. Il ne sera pas enregistré par Luci-VPN."
             connectOpenVpnButton.isEnabled = true
             showMessage("Profil OpenVPN prêt.")
@@ -275,6 +285,29 @@ class MainActivity : AppCompatActivity() {
             setLineSpacing(dp(5).toFloat(), 1f)
         }
         content.addView(relayCatalogText, marginParams(bottom = 10))
+
+        content.addView(TextView(this).apply {
+            text = "PAYS DE CONNEXION"
+            textSize = 11f
+            setTextColor(muted)
+            setPadding(0, dp(4), 0, dp(6))
+        })
+        countrySpinner = Spinner(this)
+        content.addView(countrySpinner, marginParams(bottom = 12))
+
+        content.addView(TextView(this).apply {
+            text = "RELAIS DISPONIBLES DANS CE PAYS"
+            textSize = 11f
+            setTextColor(muted)
+            setPadding(0, dp(4), 0, dp(6))
+        })
+        relaySpinner = Spinner(this)
+        content.addView(relaySpinner, marginParams(bottom = 12))
+        connectSelectedRelayButton = makeButton("Se connecter au relais sélectionné", 0xFF287D70.toInt(), white) {
+            connectSelectedRelay()
+        }
+        connectSelectedRelayButton.isEnabled = false
+        content.addView(connectSelectedRelayButton, marginParams(bottom = 12))
         relayCatalogButton = makeButton("Charger les relais publics", accent, white) {
             refreshRelayCatalog()
         }
@@ -325,23 +358,26 @@ class MainActivity : AppCompatActivity() {
             try {
                 val relays = VpnGateCatalog().load()
                 runOnUiThread {
-                    val countries = relays.map { it.country }.distinct().size
+                    availableRelays = relays
+                    val countries = relays.map { it.country }.distinct().sorted()
                     relayCatalogText.text = buildString {
-                        appendLine("${relays.size} relais OpenVPN publiés dans ${countries} pays.")
-                        appendLine("Source : API officielle VPN Gate.")
-                        appendLine("Tri : ping déclaré croissant, puis débit déclaré.")
-                        appendLine()
-                        relays.take(18).forEachIndexed { index, relay ->
-                            appendLine("${index + 1}. ${relay.country} (${relay.countryCode})")
-                            appendLine("   ${relay.hostName} • ${relay.ipAddress}")
-                            val ping = if (relay.pingMs > 0) "${relay.pingMs} ms" else "non communiqué"
-                            val speed = if (relay.speedBitsPerSecond > 0) String.format(java.util.Locale.US, "%.1f Mbps", relay.speedMbps) else "débit non communiqué"
-                            appendLine("   Ping déclaré : ${ping} • Débit déclaré : ${speed}")
-                            appendLine("   Sessions déclarées : ${relay.sessions}")
-                            appendLine()
-                        }
-                        append("Affichage limité aux 18 premiers résultats. Les valeurs sont celles publiées par VPN Gate, pas des tests effectués par Luci-VPN.")
+                        appendLine("${relays.size} relais OpenVPN actuellement publiés dans ${countries.size} pays.")
+                        appendLine("Source : API officielle VPN Gate. Les relais changent selon leur disponibilité.")
+                        appendLine("Choisis un pays, puis un serveur. Les vitesses et pings sont déclarés par les opérateurs, pas mesurés par Luci-VPN.")
                     }
+                    countrySpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, countries).also {
+                        it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                    }
+                    countrySpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                        override fun onNothingSelected(parent: AdapterView<*>?) {
+                            relaySpinner.adapter = null
+                            connectSelectedRelayButton.isEnabled = false
+                        }
+                        override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                            countries.getOrNull(position)?.let { updateRelayChoices(it) }
+                        }
+                    }
+                    countries.firstOrNull()?.let { updateRelayChoices(it) }
                     relayCatalogButton.isEnabled = true
                     relayCatalogButton.text = "Actualiser les relais publics"
                 }
@@ -353,6 +389,45 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun relaysForCountry(country: String): List<VpnGateRelay> =
+        availableRelays.filter { it.country == country }
+
+    private fun updateRelayChoices(country: String) {
+        val relays = relaysForCountry(country)
+        val labels = relays.map { relay ->
+            val ping = if (relay.pingMs > 0) "${relay.pingMs} ms" else "ping inconnu"
+            val speed = if (relay.speedBitsPerSecond > 0) String.format(java.util.Locale.US, "%.1f Mbps", relay.speedMbps) else "débit inconnu"
+            "${relay.hostName} • ${relay.ipAddress} • ${ping} • ${speed}"
+        }
+        relaySpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).also {
+            it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        connectSelectedRelayButton.isEnabled = relays.isNotEmpty()
+        relayCatalogText.append("\n\nPays sélectionné : ${country} • ${relays.size} relais.")
+    }
+
+    private fun connectSelectedRelay() {
+        val country = countrySpinner.selectedItem as? String
+        if (country.isNullOrBlank()) {
+            showMessage("Charge d'abord la liste des pays et des relais.")
+            return
+        }
+        val relay = relaysForCountry(country).getOrNull(relaySpinner.selectedItemPosition)
+        if (relay == null) {
+            showMessage("Aucun relais disponible dans ce pays pour le moment.")
+            return
+        }
+        if (controller.isConnected()) {
+            showMessage("Déconnecte d'abord le tunnel WireGuard : Android n'autorise qu'un VPN actif à la fois.")
+            return
+        }
+        openVpnProfile = relay.openVpnConfig
+        openVpnUseVpnGateCredentials = true
+        openVpnConfigText.text = "Relais sélectionné : ${relay.country} (${relay.countryCode}) • ${relay.hostName} • ${relay.ipAddress}. Profil chargé en mémoire."
+        openVpnStatusText.text = "Connexion demandée vers ${relay.country} • ${relay.hostName}."
+        requestOpenVpnPermission()
     }
 
     private fun requestOpenVpnPermission() {
@@ -374,6 +449,7 @@ class MainActivity : AppCompatActivity() {
         val serviceIntent = Intent(this, LuciOpenVpnService::class.java).apply {
             action = LuciOpenVpnService.ACTION_CONNECT
             putExtra(LuciOpenVpnService.EXTRA_PROFILE, profile)
+            putExtra(LuciOpenVpnService.EXTRA_VPNGATE_CREDENTIALS, openVpnUseVpnGateCredentials)
         }
         try {
             if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)

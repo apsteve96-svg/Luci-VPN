@@ -1,7 +1,7 @@
 use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
 use jni::sys::jstring;
 use jni::{JNIEnv, JavaVM};
-use openvpn_connect::{Client, Config, DnsOptions, Event, EventHandler, TunBuilder};
+use openvpn_connect::{Client, Config, Credentials, DnsOptions, Event, EventHandler, TunBuilder};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 use std::sync::{Mutex, OnceLock};
@@ -201,7 +201,7 @@ pub extern "system" fn Java_com_lucivpn_app_OpenVpnNative_coreStatus(
 
 #[no_mangle]
 pub extern "system" fn Java_com_lucivpn_app_OpenVpnNative_runOpenVpn(
-    mut env: JNIEnv, _class: JClass, service: JObject, profile: JString,
+    mut env: JNIEnv, _class: JClass, service: JObject, profile: JString, use_vpngate_credentials: jni::sys::jboolean,
 ) -> jstring {
     let result = catch_unwind(AssertUnwindSafe(|| -> Result<String, String> {
         let profile: String = env.get_string(&profile).map_err(|e| e.to_string())?.into();
@@ -213,7 +213,12 @@ pub extern "system" fn Java_com_lucivpn_app_OpenVpnNative_runOpenVpn(
         let evaluation = client.evaluate(&Config::new(profile).with_gui_version("Luci-VPN Android"))
             .map_err(|e| format!("Profil OpenVPN refusé : {e}"))?;
         if !evaluation.autologin {
-            return Err("Ce profil exige une authentification interactive. Cette version prend en charge les profils OpenVPN à connexion automatique ; aucun identifiant n'a été demandé ni enregistré.".into());
+            if use_vpngate_credentials != 0 {
+                client.provide_credentials(&Credentials::new("vpn", "vpn"))
+                    .map_err(|e| format!("Impossible de fournir les identifiants publics VPN Gate : {e}"))?;
+            } else {
+                return Err("Ce profil exige des identifiants. Les profils personnels nécessitant un compte ne sont pas encore pris en charge ; aucun mot de passe n'a été inventé ni enregistré.".into());
+            }
         }
         {
             let mut active = active_client().lock().unwrap_or_else(std::sync::PoisonError::into_inner);

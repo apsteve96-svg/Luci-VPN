@@ -12,6 +12,6 @@ object OpenVpnNative {
     }
 
     external fun coreStatus(): String
-    external fun runOpenVpn(service: VpnService, profile: String): String
+    external fun runOpenVpn(service: VpnService, profile: String, useVpnGateCredentials: Boolean): String
     external fun stopOpenVpn()
 }

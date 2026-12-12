@@ -44,7 +44,7 @@ class LuciOpenVpnService : VpnService() {
                 startForeground(NOTIFICATION_ID, notification("Préparation du tunnel OpenVPN…"))
                 worker.execute {
                     val result = try {
-                        OpenVpnNative.runOpenVpn(this, profile)
+                        OpenVpnNative.runOpenVpn(this, profile, intent?.getBooleanExtra(EXTRA_VPNGATE_CREDENTIALS, false) == true)
                     } catch (error: Throwable) {
                         "Erreur OpenVPN : ${error.localizedMessage ?: error.javaClass.simpleName}"
                     }
@@ -186,6 +186,7 @@ class LuciOpenVpnService : VpnService() {
         const val ACTION_CONNECT = "com.lucivpn.app.OPENVPN_CONNECT"
         const val ACTION_STOP = "com.lucivpn.app.OPENVPN_STOP"
         const val EXTRA_PROFILE = "openvpn_profile"
+        const val EXTRA_VPNGATE_CREDENTIALS = "vpngate_credentials"
         private const val CHANNEL_ID = "luci_openvpn"
         private const val NOTIFICATION_ID = 4207
     }
