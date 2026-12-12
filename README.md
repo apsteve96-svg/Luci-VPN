@@ -14,16 +14,17 @@ The app now embeds the official WireGuard Android tunnel library and supports:
 - Displaying relay country, host, IP address, and upstream-reported ping, speed, and session count.
 - Packaging the source-built OpenVPN 3 Core native library for ARM64 and ARMv7 Android devices.
 - Running the OpenVPN 3 native crypto self-test from the Android app.
+- JVM unit tests for VPN Gate CSV parsing, malformed profiles, sorting, and duplicate relays.
 
 Imported configurations are held in process memory only. They are not persisted by Luci-VPN and private keys are never written to logs. Select a configuration issued by a VPN server you control or are authorized to use.
 
 ## Build
 
-Requirements: JDK 17, Android SDK Platform 35, Android NDK 27.2, Rust 1.88+, `cargo-ndk`, CMake, Clang/libclang, and Gradle 8.9.
+Requirements: JDK 17, Android SDK Platform 35, Android NDK 27.2, Rust 1.89+, `cargo-ndk`, CMake, Clang/libclang, and Gradle 8.9.
 
 ```bash
 cargo ndk -t arm64-v8a -t armeabi-v7a -o app/src/main/jniLibs build --release --manifest-path native/openvpn-bridge/Cargo.toml
-gradle --no-daemon assembleDebug
+gradle --no-daemon testDebugUnitTest assembleDebug
 ```
 
 APK output: `app/build/outputs/apk/debug/app-debug.apk`.
