@@ -120,10 +120,13 @@ impl AndroidCallbacks {
     }
 
     fn teardown(&self, disconnect: bool) {
-        let _ = self.with_env(|env| env.call_method(
-            self.service.as_obj(), "nativeTeardown", "(Z)V",
-            &[JValue::Bool(disconnect as u8)]
-        ));
+        let _ = self.with_env(|env| {
+            env.call_method(
+                self.service.as_obj(), "nativeTeardown", "(Z)V",
+                &[JValue::Bool(disconnect as u8)]
+            )?;
+            Ok(())
+        });
     }
 }
 
