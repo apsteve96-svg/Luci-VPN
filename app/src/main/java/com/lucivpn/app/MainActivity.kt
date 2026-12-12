@@ -168,6 +168,12 @@ class MainActivity : AppCompatActivity() {
         content.addView(makeButton("Vérifier l’IP publique", accent, white) {
             checkPublicIp()
         }, marginParams(top = 10))
+        content.addView(TextView(this).apply {
+            text = "Cette vérification envoie une requête HTTPS à api.ipify.org pour connaître l’adresse IP de sortie. Elle n’est effectuée que lorsque tu appuies sur ce bouton."
+            textSize = 11f
+            setTextColor(muted)
+            setPadding(0, dp(6), 0, dp(4))
+        })
 
         content.addView(TextView(this).apply {
             text = "MOTEUR OPENVPN 3"
@@ -365,7 +371,7 @@ class MainActivity : AppCompatActivity() {
         val link = network?.let { manager.getLinkProperties(it) }
 
         if (network == null || capabilities == null) {
-            detailsText.text = "Réseau : indisponible\nIP publique : non vérifiée\nDNS : non disponible"
+            detailsText.text = "Réseau : indisponible\nIP publique : $publicIpStatus\nDNS : non disponible"
             return
         }
 
