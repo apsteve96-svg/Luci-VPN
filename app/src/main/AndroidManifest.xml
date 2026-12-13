@@ -9,6 +9,8 @@
     <application
         android:name=".LuciVpnApplication"
         android:allowBackup="false"
+        android:icon="@drawable/ic_luci_launcher"
+        android:roundIcon="@drawable/ic_luci_launcher"
         android:label="Luci-VPN"
         android:supportsRtl="true"
         android:theme="@style/Theme.LuciVpn"
