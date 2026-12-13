@@ -3,6 +3,7 @@ import android.annotation.SuppressLint
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.*
 import android.widget.*
@@ -69,7 +70,7 @@ class PrivateBrowserActivity : AppCompatActivity() {
     return super.shouldInterceptRequest(view,request)
    }
    override fun onPageStarted(view:WebView?,url:String?,favicon:android.graphics.Bitmap?){address.setText(url.orEmpty());progress.visibility=View.VISIBLE}
-   override fun onPageFinished(view:WebView?,url:String?){progress.visibility=View.GONE;status.text="Bloqueur actif • $blockedCount requête(s) bloquée(s) • \${TrackerBlocker.blockedDomainCount()} domaines surveillés"}
+   override fun onPageFinished(view:WebView?,url:String?){progress.visibility=View.GONE;status.text="Bloqueur actif • $blockedCount requête(s) bloquée(s) • ${TrackerBlocker.blockedDomainCount()} domaines surveillés"}
    override fun onSafeBrowsingHit(view:WebView?,request:WebResourceRequest?,threatType:Int,callback:SafeBrowsingResponse?){callback?.backToSafety(true);Toast.makeText(this@PrivateBrowserActivity,"Page dangereuse bloquée par Safe Browsing.",Toast.LENGTH_LONG).show()}
   }
   webView.webChromeClient=object:WebChromeClient(){override fun onProgressChanged(view:WebView?,value:Int){progress.progress=value;progress.visibility=if(value in 1..99)View.VISIBLE else View.GONE}}
