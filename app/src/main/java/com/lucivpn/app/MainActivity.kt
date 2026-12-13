@@ -61,20 +61,7 @@ class MainActivity : AppCompatActivity() {
             if (intent?.action != LuciOpenVpnService.ACTION_STATE_CHANGED) return
             val state = intent.getStringExtra(LuciOpenVpnService.EXTRA_STATE).orEmpty()
             val detail = intent.getStringExtra(LuciOpenVpnService.EXTRA_DETAIL).orEmpty()
-            openVpnStatusText.text = when (state) {
-                LuciOpenVpnService.STATE_CONNECTED -> "Connecté • $detail"
-                LuciOpenVpnService.STATE_CONNECTING -> "Connexion en cours • $detail"
-                LuciOpenVpnService.STATE_STOPPING -> "Déconnexion en cours…"
-                LuciOpenVpnService.STATE_ERROR -> "Échec • $detail"
-                else -> "Déconnecté • $detail"
-            }
-            statusText.text = when (state) {
-                LuciOpenVpnService.STATE_CONNECTED -> "VPN CONNECTÉ"
-                LuciOpenVpnService.STATE_CONNECTING -> "Connexion en cours…"
-                LuciOpenVpnService.STATE_STOPPING -> "Déconnexion…"
-                LuciOpenVpnService.STATE_ERROR -> "Connexion échouée"
-                else -> if (controller.isConnected()) "WireGuard connecté" else "VPN déconnecté"
-            }
+            displayOpenVpnState(state, detail)
         }
     }
 
@@ -83,6 +70,30 @@ class MainActivity : AppCompatActivity() {
         if (!openVpnReceiverRegistered) {
             ContextCompat.registerReceiver(this, openVpnStateReceiver, IntentFilter(LuciOpenVpnService.ACTION_STATE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
             openVpnReceiverRegistered = true
+        }
+        val prefs = getSharedPreferences(LuciOpenVpnService.STATE_PREFS, MODE_PRIVATE)
+        val savedState = prefs.getString(LuciOpenVpnService.PREF_STATE, LuciOpenVpnService.STATE_DISCONNECTED).orEmpty()
+        val savedDetail = prefs.getString(LuciOpenVpnService.PREF_DETAIL, "").orEmpty()
+        displayOpenVpnState(savedState, savedDetail)
+    }
+
+    private fun displayOpenVpnState(state: String, detail: String) {
+        openVpnStatusText.text = when (state) {
+            LuciOpenVpnService.STATE_CONNECTED -> "Connecté • $detail"
+            LuciOpenVpnService.STATE_CONNECTING -> "Connexion en cours • $detail"
+            LuciOpenVpnService.STATE_STOPPING -> "Déconnexion en cours…"
+            LuciOpenVpnService.STATE_ERROR -> "Échec • $detail"
+            else -> "Déconnecté • $detail"
+        }
+        openVpnRequested = state == LuciOpenVpnService.STATE_CONNECTED ||
+            state == LuciOpenVpnService.STATE_CONNECTING ||
+            state == LuciOpenVpnService.STATE_STOPPING
+        statusText.text = when (state) {
+            LuciOpenVpnService.STATE_CONNECTED -> "VPN CONNECTÉ"
+            LuciOpenVpnService.STATE_CONNECTING -> "Connexion en cours…"
+            LuciOpenVpnService.STATE_STOPPING -> "Déconnexion…"
+            LuciOpenVpnService.STATE_ERROR -> "Connexion échouée"
+            else -> if (controller.isConnected()) "WireGuard connecté" else "VPN déconnecté"
         }
     }
 
