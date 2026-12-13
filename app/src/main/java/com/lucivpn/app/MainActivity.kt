@@ -199,20 +199,50 @@ class MainActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(28), dp(22), dp(24))
             setBackgroundColor(background)
         }
-        val scroll = ScrollView(this)
-        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(content)
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+        }
+        val homePage = LinearPage()
+        val connectionPage = LinearPage()
+        val privacyPage = LinearPage()
+        val toolsPage = LinearPage()
+        val pages = linkedMapOf(
+            "home" to homePage,
+            "vpn" to connectionPage,
+            "privacy" to privacyPage,
+            "tools" to toolsPage
+        )
+        var activePage = homePage
+        fun pageHeading(page: LinearLayout, title: String, subtitle: String) {
+            page.addView(TextView(this).apply {
+                text = title
+                textSize = 25f
+                setTextColor(white)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(0, dp(12), 0, dp(4))
+            })
+            page.addView(TextView(this).apply {
+                text = subtitle
+                textSize = 12f
+                setTextColor(muted)
+                setPadding(0, 0, 0, dp(20))
+            })
+        }
+        pageHeading(connectionPage, "Connexion VPN", "Gère tes profils WireGuard, OpenVPN et les relais disponibles.")
+        pageHeading(privacyPage, "Confidentialité", "Contrôle le verrouillage Android, le DNS et la protection du trafic.")
+        pageHeading(toolsPage, "Diagnostic", "Vérifie le réseau, les moteurs et les éventuelles fuites.")
+        scroll.addView(homePage, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
-        content.addView(TextView(this).apply {
+        activePage.addView(TextView(this).apply {
             text = "Luci-VPN"
             textSize = 30f
             setTextColor(white)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
-        content.addView(TextView(this).apply {
+        activePage.addView(TextView(this).apply {
             text = "PROTECTION DE VOTRE CONNEXION"
             textSize = 11f
             letterSpacing = 0.08f
@@ -242,9 +272,10 @@ class MainActivity : AppCompatActivity() {
             textSize = 13f
             setTextColor(muted)
         })
-        content.addView(statusCard, marginParams(bottom = 18))
+        activePage.addView(statusCard, marginParams(bottom = 18))
 
-        content.addView(TextView(this).apply {
+        activePage = connectionPage
+        activePage.addView(TextView(this).apply {
             text = "CONFIGURATION VPN"
             textSize = 12f
             setTextColor(white)
@@ -257,26 +288,26 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(16), dp(16), dp(16), dp(16))
             setBackgroundColor(panel)
         }
-        content.addView(configText, marginParams(bottom = 12))
+        activePage.addView(configText, marginParams(bottom = 12))
 
         val importButton = makeButton("Importer un fichier WireGuard .conf", accent, white) {
             configPicker.launch(arrayOf("text/plain", "application/octet-stream", "*/*"))
         }
-        content.addView(importButton, marginParams(bottom = 10))
+        activePage.addView(importButton, marginParams(bottom = 10))
 
         connectButton = makeButton("Autoriser et connecter", 0xFF287D70.toInt(), white) {
             requestVpnPermission()
         }
         connectButton.isEnabled = false
-        content.addView(connectButton, marginParams(bottom = 10))
+        activePage.addView(connectButton, marginParams(bottom = 10))
 
         disconnectButton = makeButton("Déconnecter", 0xFF343A50.toInt(), white) {
             disconnectTunnel()
         }
         disconnectButton.isEnabled = false
-        content.addView(disconnectButton, marginParams(bottom = 22))
+        activePage.addView(disconnectButton, marginParams(bottom = 22))
 
-        content.addView(TextView(this).apply {
+        activePage.addView(TextView(this).apply {
             text = "OPENVPN 3 • CONNEXION ANDROID"
             textSize = 12f
             setTextColor(white)
@@ -289,16 +320,16 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(16), dp(16), dp(16), dp(16))
             setBackgroundColor(panel)
         }
-        content.addView(openVpnConfigText, marginParams(bottom = 10))
-        content.addView(makeButton("Importer un profil OpenVPN .ovpn", accent, white) {
+        activePage.addView(openVpnConfigText, marginParams(bottom = 10))
+        activePage.addView(makeButton("Importer un profil OpenVPN .ovpn", accent, white) {
             openVpnPicker.launch(arrayOf("application/x-openvpn-profile", "text/plain", "application/octet-stream", "*/*"))
         }, marginParams(bottom = 10))
         connectOpenVpnButton = makeButton("Autoriser et connecter OpenVPN", 0xFF287D70.toInt(), white) {
             requestOpenVpnPermission()
         }
         connectOpenVpnButton.isEnabled = false
-        content.addView(connectOpenVpnButton, marginParams(bottom = 10))
-        content.addView(makeButton("Arrêter le tunnel OpenVPN", 0xFF343A50.toInt(), white) {
+        activePage.addView(connectOpenVpnButton, marginParams(bottom = 10))
+        activePage.addView(makeButton("Arrêter le tunnel OpenVPN", 0xFF343A50.toInt(), white) {
             stopOpenVpnService()
         }, marginParams(bottom = 10))
         openVpnStatusText = TextView(this).apply {
@@ -307,10 +338,11 @@ class MainActivity : AppCompatActivity() {
             setTextColor(muted)
             setPadding(0, dp(4), 0, dp(18))
         }
-        content.addView(openVpnStatusText)
+        activePage.addView(openVpnStatusText)
 
 
-        content.addView(TextView(this).apply {
+        activePage = privacyPage
+        activePage.addView(TextView(this).apply {
             text = "PROTECTION DE LA VIE PRIVÉE"
             textSize = 12f
             setTextColor(white)
@@ -322,11 +354,11 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(14), dp(14), dp(14), dp(14))
             setBackground(rounded(panel, 14))
         }
-        content.addView(killSwitchStatusText, marginParams(bottom = 8))
-        content.addView(makeButton("Configurer le kill switch Android", accent, white) {
+        activePage.addView(killSwitchStatusText, marginParams(bottom = 8))
+        activePage.addView(makeButton("Configurer le kill switch Android", accent, white) {
             openAndroidVpnSettings()
         }, marginParams(bottom = 8))
-        content.addView(TextView(this).apply {
+        activePage.addView(TextView(this).apply {
             text = "Dans les paramètres VPN, sélectionne Luci-VPN comme VPN toujours actif puis active « Bloquer les connexions sans VPN ». Android impose cette confirmation manuelle ; Luci-VPN ne peut pas activer le verrouillage système à ta place."
             textSize = 11f
             setTextColor(muted)
@@ -349,24 +381,25 @@ class MainActivity : AppCompatActivity() {
                 })
             }
         }
-        content.addView(trackerDnsSwitch, marginParams(bottom = 6))
-        content.addView(TextView(this).apply {
+        activePage.addView(trackerDnsSwitch, marginParams(bottom = 6))
+        activePage.addView(TextView(this).apply {
             text = "La protection DNS reste active : Quad9 par défaut, ou AdGuard DNS si le filtrage est activé. Les adresses DNS sont routées dans le tunnel. Les deux moteurs forcent IPv4 et IPv6 dans le VPN ; un DNS chiffré propre à une application peut toutefois contourner ce résolveur."
             textSize = 11f
             setTextColor(muted)
             setPadding(0, 0, 0, dp(10))
         })
-        content.addView(makeButton("Ouvrir la navigation privée", accent, white) {
+        activePage.addView(makeButton("Ouvrir la navigation privée", accent, white) {
             startActivity(Intent(this, PrivateBrowserActivity::class.java))
         }, marginParams(bottom = 8))
-        content.addView(TextView(this).apply {
+        activePage.addView(TextView(this).apply {
             text = "Le navigateur bloque certains domaines de suivi, refuse les cookies tiers et efface ses données à la fermeture. Cette protection concerne le navigateur Luci, pas les autres applications."
             textSize = 11f
             setTextColor(muted)
             setPadding(0, 0, 0, dp(10))
         })
 
-        content.addView(TextView(this).apply {
+        activePage = toolsPage
+        activePage.addView(TextView(this).apply {
             text = "DIAGNOSTIC RÉSEAU"
             textSize = 12f
             setTextColor(white)
@@ -379,27 +412,28 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(panel)
             setLineSpacing(dp(6).toFloat(), 1f)
         }
-        content.addView(detailsText, marginParams())
-        content.addView(makeButton("Actualiser le diagnostic", accent, white) {
+        activePage.addView(detailsText, marginParams())
+        activePage.addView(makeButton("Actualiser le diagnostic", accent, white) {
             refreshDiagnostics()
         }, marginParams(top = 14))
-        content.addView(makeButton("Vérifier l’IP publique", accent, white) {
+        activePage.addView(makeButton("Vérifier l’IP publique", accent, white) {
             checkPublicIp()
         }, marginParams(top = 10))
-        content.addView(makeButton("Enregistrer le réseau avant VPN", accent, white) {
+        activePage.addView(makeButton("Enregistrer le réseau avant VPN", accent, white) {
             captureNetworkBaseline()
         }, marginParams(top = 10))
-        content.addView(makeButton("Tester trafic, DNS et fuites IPv6", 0xFF287D70.toInt(), white) {
+        activePage.addView(makeButton("Tester trafic, DNS et fuites IPv6", 0xFF287D70.toInt(), white) {
             runLeakDiagnostics()
         }, marginParams(top = 10))
-        content.addView(TextView(this).apply {
+        activePage.addView(TextView(this).apply {
             text = "Cette vérification envoie une requête HTTPS à api.ipify.org pour connaître l’adresse IP de sortie. Elle n’est effectuée que lorsque tu appuies sur ce bouton."
             textSize = 11f
             setTextColor(muted)
             setPadding(0, dp(6), 0, dp(4))
         })
 
-        content.addView(TextView(this).apply {
+        activePage = connectionPage
+        activePage.addView(TextView(this).apply {
             text = "MOTEUR OPENVPN 3"
             textSize = 12f
             setTextColor(white)
@@ -413,13 +447,13 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(panel)
             setLineSpacing(dp(5).toFloat(), 1f)
         }
-        content.addView(openVpnCoreText, marginParams(bottom = 10))
+        activePage.addView(openVpnCoreText, marginParams(bottom = 10))
         openVpnCoreButton = makeButton("Vérifier le moteur OpenVPN 3", accent, white) {
             refreshOpenVpnCore()
         }
-        content.addView(openVpnCoreButton, marginParams(bottom = 8))
+        activePage.addView(openVpnCoreButton, marginParams(bottom = 8))
 
-        content.addView(TextView(this).apply {
+        activePage.addView(TextView(this).apply {
             text = "RELAIS PUBLICS INTERNATIONAUX"
             textSize = 12f
             setTextColor(white)
@@ -433,51 +467,96 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(panel)
             setLineSpacing(dp(5).toFloat(), 1f)
         }
-        content.addView(relayCatalogText, marginParams(bottom = 10))
+        activePage.addView(relayCatalogText, marginParams(bottom = 10))
 
-        content.addView(TextView(this).apply {
+        activePage.addView(TextView(this).apply {
             text = "PAYS DE CONNEXION"
             textSize = 11f
             setTextColor(muted)
             setPadding(0, dp(4), 0, dp(6))
         })
         countrySpinner = Spinner(this)
-        content.addView(countrySpinner, marginParams(bottom = 12))
+        activePage.addView(countrySpinner, marginParams(bottom = 12))
 
-        content.addView(TextView(this).apply {
+        activePage.addView(TextView(this).apply {
             text = "RELAIS DISPONIBLES DANS CE PAYS"
             textSize = 11f
             setTextColor(muted)
             setPadding(0, dp(4), 0, dp(6))
         })
         relaySpinner = Spinner(this)
-        content.addView(relaySpinner, marginParams(bottom = 12))
+        activePage.addView(relaySpinner, marginParams(bottom = 12))
         connectSelectedRelayButton = makeButton("Se connecter au relais sélectionné", 0xFF287D70.toInt(), white) {
             connectSelectedRelay()
         }
         connectSelectedRelayButton.isEnabled = false
-        content.addView(connectSelectedRelayButton, marginParams(bottom = 12))
+        activePage.addView(connectSelectedRelayButton, marginParams(bottom = 12))
         relayCatalogButton = makeButton("Charger les relais publics", accent, white) {
             refreshRelayCatalog()
         }
-        content.addView(relayCatalogButton, marginParams(bottom = 8))
-        content.addView(TextView(this).apply {
+        activePage.addView(relayCatalogButton, marginParams(bottom = 8))
+        activePage.addView(TextView(this).apply {
             text = "Attention : ces relais sont hébergés par des bénévoles. La liste et les mesures viennent de VPN Gate et ne prouvent pas qu'un serveur acceptera une connexion depuis ton réseau. Les opérateurs peuvent journaliser les connexions et le trafic. Ne les utilise pas pour des opérations sensibles."
             textSize = 11f
             setTextColor(muted)
             setPadding(0, 0, 0, dp(14))
         })
 
-        content.addView(TextView(this).apply {
+        activePage.addView(TextView(this).apply {
             text = "Sécurité : les clés privées du fichier importé ne sont ni enregistrées ni affichées par Luci-VPN. Utilise uniquement une configuration provenant d'un serveur VPN que tu es autorisé à utiliser."
             textSize = 11f
             setTextColor(muted)
             setPadding(0, dp(20), 0, 0)
         })
 
+        // Persistent four-tab navigation; the scroll position is reset on
+        // every destination so each screen starts at its own heading.
+        val navBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setBackgroundColor(0xFF101A2B.toInt())
+            elevation = dp(12).toFloat()
+        }
+        val navButtons = linkedMapOf<String, Button>()
+        fun selectPage(key: String) {
+            val page = pages[key] ?: return
+            activePage = page
+            scroll.removeAllViews()
+            scroll.addView(page, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            scroll.scrollTo(0, 0)
+            navButtons.forEach { (id, button) ->
+                val selected = id == key
+                button.setTextColor(if (selected) 0xFF72E0D1.toInt() else 0xFFA6B3C8.toInt())
+                button.background = rounded(if (selected) 0xFF20384A.toInt() else 0xFF101A2B.toInt(), 14)
+                button.alpha = if (selected) 1f else 0.78f
+            }
+        }
+        listOf(
+            "home" to "Accueil",
+            "vpn" to "Connexion",
+            "privacy" to "Sécurité",
+            "tools" to "Outils"
+        ).forEach { (key, label) ->
+            val button = Button(this).apply {
+                text = label
+                isAllCaps = false
+                textSize = 11f
+                minHeight = dp(52)
+                minWidth = 0
+                setPadding(dp(2), dp(8), dp(2), dp(8))
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setOnClickListener { selectPage(key) }
+            }
+            navButtons[key] = button
+            navBar.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
         root.addView(scroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
+        root.addView(navBar, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        selectPage("home")
         setContentView(root)
     }
 
