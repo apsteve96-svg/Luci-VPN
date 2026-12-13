@@ -10,6 +10,10 @@ The app now embeds the official WireGuard Android tunnel library and supports:
 - Requesting the system VPN consent dialog.
 - Starting and stopping a WireGuard userspace tunnel through the official GoBackend, with the backend's reported UP/DOWN state checked before showing success.
 - Rejecting empty, invalid, or oversized WireGuard profiles (maximum 1 MiB); failed imports do not replace a previously valid in-memory profile.
+- Forcing full-tunnel IPv4 and IPv6 routes for WireGuard, with DNS resolver host routes through the WireGuard peer.
+- Using Quad9 DNS by default and optional AdGuard DNS filtering for both IPv4 and IPv6.
+- Adding OpenVPN full-tunnel IPv4/IPv6 routes and pinned DNS resolver routes at TUN creation.
+- Providing a shortcut and live status for Android Always-on VPN + “Block connections without VPN” lockdown.
 - Inspecting Android's active network transport and configured DNS servers.
 - Loading the live public OpenVPN relay directory from the official VPN Gate CSV API over HTTPS.
 - Selecting a country from the live relay catalogue and choosing an individual relay in that country.
@@ -41,7 +45,13 @@ WireGuard and OpenVPN are separate connection engines. WireGuard requires a vali
 
 The OpenVPN catalogue is a separate option: it loads volunteer relays from the official VPN Gate directory. Selecting a relay loads its OpenVPN profile in memory and starts the Android OpenVPN 3 service after system consent. VPN Gate relays are operated by volunteers, can disappear or refuse connections, and their published ping/speed values are not independently verified by Luci-VPN. Luci-VPN does not operate these exit servers or guarantee their availability.
 
-A successful CI build is not proof of a working live VPN. Real-device tunnel tests, public-IP verification, DNS/IPv6 leak tests, reconnection tests, and tests across Wi-Fi/mobile networks are still required before calling this release production-verified.
+Android kill switch: Luci-VPN opens the system VPN settings and reads the reported Always-on/lockdown status. The user must select Luci-VPN as the always-on VPN and manually enable “Block connections without VPN”; Android does not allow an ordinary VPN app to silently enable system lockdown. If enabled, Android blocks network access outside the VPN even while the tunnel is unavailable. Do not enable lockdown until a working VPN profile has been imported and tested.
+
+DNS protection: Quad9 is the default resolver; enabling tracker filtering selects AdGuard DNS. The resolver addresses are explicitly routed through each tunnel. Apps that use their own encrypted DNS, a separate VPN, or hard-coded proxy can bypass the system resolver policy.
+
+IPv6 protection: both engines add full-tunnel IPv4 and IPv6 routes. If a remote VPN server does not support forwarding IPv6, IPv6 traffic may be unavailable rather than falling back to the local network. This still needs physical-device leak testing.
+
+A successful CI build is not proof of a working live VPN. Real-device tunnel tests, public-IP verification, DNS/IPv6 leak tests, Android lockdown tests, reconnection tests, and tests across Wi-Fi/mobile networks are still required before calling this release production-verified.
 
 A VPN changes the network route and public exit IP. It does not change a person's residence, identity, tax status, or platform eligibility.
 
