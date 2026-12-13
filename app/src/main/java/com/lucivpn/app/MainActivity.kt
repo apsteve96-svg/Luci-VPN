@@ -205,10 +205,10 @@ class MainActivity : AppCompatActivity() {
             isFillViewport = true
             clipToPadding = false
         }
-        val homePage = LinearPage()
-        val connectionPage = LinearPage()
-        val privacyPage = LinearPage()
-        val toolsPage = LinearPage()
+        val homePage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(24), dp(22), dp(24)) }
+        val connectionPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(20), dp(22), dp(24)) }
+        val privacyPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(20), dp(22), dp(24)) }
+        val toolsPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(20), dp(22), dp(24)) }
         val pages = linkedMapOf(
             "home" to homePage,
             "vpn" to connectionPage,
