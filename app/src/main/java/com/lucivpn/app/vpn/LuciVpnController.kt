@@ -65,7 +65,9 @@ class LuciVpnController(context: Context) {
     }
 
     private fun parseConfig(raw: String, filterDns: Boolean): Config {
-        val effective = if (filterDns) WireGuardDnsPolicy.apply(raw) else raw
+        // DNS is always pinned and both IP families are full-tunnelled.
+        // The switch only selects standard Quad9 or tracker-filtering AdGuard.
+        val effective = WireGuardDnsPolicy.apply(raw, filterDns)
         return Config.parse(ByteArrayInputStream(effective.toByteArray(Charsets.UTF_8)))
     }
 
