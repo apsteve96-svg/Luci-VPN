@@ -1,6 +1,8 @@
 package com.lucivpn.app.vpn
 
 import com.lucivpn.app.OpenVpnNative
+import com.lucivpn.app.privacy.PrivacyShieldPreferences
+import com.lucivpn.app.privacy.WireGuardDnsPolicy
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -8,9 +10,7 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.net.VpnService
 import android.os.Build
-import android.net.IpPrefix
 import androidx.core.app.NotificationCompat
-import java.net.InetAddress
 import java.util.concurrent.Executors
 
 /**
@@ -21,6 +21,10 @@ class LuciOpenVpnService : VpnService() {
     @Volatile private var tunnelBuilder: Builder? = null
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var running = false
+    @Volatile private var stopRequested = false
+    @Volatile private var engineErrorDetail: String? = null
+    @Volatile private var privacyDnsApplied = false
+    @Volatile private var fullTunnelRoutesApplied = false
 
     override fun onCreate() {
         super.onCreate()
@@ -30,6 +34,8 @@ class LuciOpenVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                stopRequested = true
+                publishState(STATE_STOPPING, "Arrêt demandé")
                 OpenVpnNative.stopOpenVpn()
                 return START_NOT_STICKY
             }
@@ -40,17 +46,26 @@ class LuciOpenVpnService : VpnService() {
                     return START_NOT_STICKY
                 }
                 if (running) return START_NOT_STICKY
+                stopRequested = false
+                engineErrorDetail = null
                 running = true
+                publishState(STATE_CONNECTING, "Initialisation du moteur")
                 startForeground(NOTIFICATION_ID, notification("Préparation du tunnel OpenVPN…"))
                 worker.execute {
                     val result = try {
-                        OpenVpnNative.runOpenVpn(this, profile, intent?.getBooleanExtra(EXTRA_VPNGATE_CREDENTIALS, false) == true)
+                        if (stopRequested) "SESSION_ENDED: Arrêt demandé avant le démarrage."
+                        else OpenVpnNative.runOpenVpn(this, profile, intent.getBooleanExtra(EXTRA_VPNGATE_CREDENTIALS, false))
                     } catch (error: Throwable) {
-                        "Erreur OpenVPN : ${error.localizedMessage ?: error.javaClass.simpleName}"
+                        "ERROR: ${error.localizedMessage ?: error.javaClass.simpleName}"
                     }
                     running = false
-                    updateNotification(result.take(180))
-                    stopForeground(STOP_FOREGROUND_DETACH)
+                    val eventError = engineErrorDetail
+                    val failed = (result.startsWith("ERROR:") || eventError != null) && !stopRequested
+                    val detail = (eventError ?: result.removePrefix("ERROR:").removePrefix("SESSION_ENDED:").trim()).take(180)
+                    val finalState = if (failed) STATE_ERROR else STATE_DISCONNECTED
+                    publishState(finalState, detail.ifBlank { "Tunnel arrêté." })
+                    updateNotification(if (failed) "Échec : $detail" else "Déconnecté")
+                    stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf(startId)
                 }
             }
@@ -60,7 +75,16 @@ class LuciOpenVpnService : VpnService() {
 
     @Synchronized fun nativeNewTunnel(): Boolean {
         return try {
-            tunnelBuilder = Builder().setSession("Luci-VPN • OpenVPN")
+            privacyDnsApplied = false
+            fullTunnelRoutesApplied = false
+            val builder = Builder().setSession("Luci-VPN • OpenVPN")
+            // Fail closed for both IP families: IPv6 must never fall back to
+            // the physical Wi-Fi/mobile network when the profile is IPv4-only.
+            builder.addRoute("0.0.0.0", 0)
+            builder.addRoute("::", 0)
+            applyProtectedDns(builder)
+            tunnelBuilder = builder
+            fullTunnelRoutesApplied = true
             true
         } catch (_: Exception) { false }
     }
@@ -81,8 +105,13 @@ class LuciOpenVpnService : VpnService() {
     @Synchronized fun nativeRerouteGateway(ipv4: Boolean, ipv6: Boolean, flags: Int): Boolean {
         return try {
             val b = tunnelBuilder ?: return false
-            if (ipv4) b.addRoute("0.0.0.0", 0)
-            if (ipv6) b.addRoute("::", 0)
+            // The two default routes are installed before OpenVPN Core applies
+            // profile routes. Do not let an IPv4-only profile leak IPv6.
+            if (!fullTunnelRoutesApplied) {
+                b.addRoute("0.0.0.0", 0)
+                b.addRoute("::", 0)
+                fullTunnelRoutesApplied = true
+            }
             true
         } catch (_: Exception) { false }
     }
@@ -94,20 +123,40 @@ class LuciOpenVpnService : VpnService() {
     }
 
     @Synchronized fun nativeExcludeRoute(address: String, prefix: Int, metric: Int, ipv6: Boolean): Boolean {
-        return try {
-            if (Build.VERSION.SDK_INT >= 33) {
-                tunnelBuilder?.excludeRoute(IpPrefix(InetAddress.getByName(address), prefix)) != null
-            } else {
-                // OpenVPN Core's route-emulation mode handles exclusions on older Android.
-                true
-            }
-        } catch (_: Exception) { false }
+        // Explicit route exclusions intentionally send selected destinations
+        // outside the tunnel. Reject them for this full-tunnel privacy profile.
+        // The OpenVPN transport socket is separately protected with protect(fd).
+        return false
+    }
+
+    @Synchronized private fun applyProtectedDns(builder: Builder) {
+        val servers = if (PrivacyShieldPreferences.trackerDnsEnabled(this)) {
+            listOf(
+                WireGuardDnsPolicy.FILTER_DNS_IPV4,
+                WireGuardDnsPolicy.FILTER_DNS_BACKUP_IPV4,
+                WireGuardDnsPolicy.FILTER_DNS_IPV6,
+                WireGuardDnsPolicy.FILTER_DNS_BACKUP_IPV6
+            )
+        } else {
+            listOf(
+                WireGuardDnsPolicy.QUAD9_PRIMARY_IPV4,
+                WireGuardDnsPolicy.QUAD9_SECONDARY_IPV4,
+                WireGuardDnsPolicy.QUAD9_PRIMARY_IPV6,
+                WireGuardDnsPolicy.QUAD9_SECONDARY_IPV6
+            )
+        }
+        servers.forEach { address ->
+            val ipv6 = address.contains(":")
+            builder.addRoute(address, if (ipv6) 128 else 32)
+            builder.addDnsServer(address)
+        }
+        privacyDnsApplied = true
     }
 
     @Synchronized fun nativeSetDnsServer(address: String): Boolean {
-        return try {
-            tunnelBuilder?.addDnsServer(address) != null
-        } catch (_: Exception) { false }
+        // Ignore pushed/profile DNS: only the protected resolvers installed
+        // when creating the TUN are allowed, and each has an explicit tunnel route.
+        return tunnelBuilder != null && privacyDnsApplied
     }
 
     @Synchronized fun nativeSetMtu(mtu: Int): Boolean {
@@ -125,15 +174,18 @@ class LuciOpenVpnService : VpnService() {
     @Synchronized fun nativeSetAllowFamily(family: Int, allow: Boolean): Boolean {
         return try {
             val builder = tunnelBuilder ?: return false
-            // Android exposes allowFamily(int), not allowFamily(int, boolean).
-            // Calling it opts this address family out of the VPN; false leaves
-            // the default routing policy unchanged.
-            if (allow) builder.allowFamily(family)
-            true
+            // Do not call Builder.allowFamily(): Android documents that it
+            // can release an otherwise unrouted family to the physical network.
+            // Both families already have explicit full-tunnel routes.
+            (family == 2 || family == 10) && fullTunnelRoutesApplied
         } catch (_: Exception) { false }
     }
 
-    fun nativeSetAllowLocalDns(allow: Boolean): Boolean = true
+    fun nativeSetAllowLocalDns(allow: Boolean): Boolean {
+        // Android VpnService routes app DNS through this TUN; local DNS bypass
+        // is not enabled by Luci-VPN.
+        return true
+    }
 
     @Synchronized fun nativeEstablish(): Int {
         return try {
@@ -150,10 +202,38 @@ class LuciOpenVpnService : VpnService() {
     fun nativeProtect(fd: Int): Boolean = protect(fd)
 
     fun nativeOnOpenVpnEvent(eventName: String) {
+        val normalized = eventName.uppercase(java.util.Locale.ROOT)
+        val state = when {
+            normalized.contains("CONNECTED") && !normalized.contains("DISCONNECTED") -> STATE_CONNECTED
+            normalized.contains("RECONNECT") || normalized.contains("CONNECTING") || normalized.contains("WAIT") || normalized.contains("AUTH_PENDING") -> STATE_CONNECTING
+            normalized.contains("AUTH_FAILED") || normalized.contains("ERROR") -> {
+                engineErrorDetail = eventName
+                STATE_ERROR
+            }
+            normalized.contains("DISCONNECTED") || normalized.contains("EXITING") -> STATE_DISCONNECTED
+            else -> null
+        }
+        if (state != null) publishState(state, eventName.take(140))
         updateNotification("OpenVPN : ${eventName.take(100)}")
     }
 
+    private fun publishState(state: String, detail: String) {
+        getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit()
+            .putString(PREF_STATE, state)
+            .putString(PREF_DETAIL, detail)
+            .putBoolean(PREF_RUNNING, running)
+            .apply()
+        sendBroadcast(Intent(ACTION_STATE_CHANGED).setPackage(packageName).apply {
+            putExtra(EXTRA_STATE, state)
+            putExtra(EXTRA_DETAIL, detail)
+            putExtra(EXTRA_RUNNING, running)
+        })
+    }
+
     override fun onRevoke() {
+        stopRequested = true
+        running = false
+        publishState(STATE_DISCONNECTED, "Autorisation VPN Android révoquée.")
         OpenVpnNative.stopOpenVpn()
         stopSelf()
         super.onRevoke()
@@ -194,5 +274,18 @@ class LuciOpenVpnService : VpnService() {
         const val EXTRA_VPNGATE_CREDENTIALS = "vpngate_credentials"
         private const val CHANNEL_ID = "luci_openvpn"
         private const val NOTIFICATION_ID = 4207
+        const val ACTION_STATE_CHANGED = "com.lucivpn.app.OPENVPN_STATE_CHANGED"
+        const val STATE_PREFS = "openvpn_runtime_state"
+        const val PREF_STATE = "state"
+        const val PREF_DETAIL = "detail"
+        const val PREF_RUNNING = "running"
+        const val EXTRA_STATE = "state"
+        const val EXTRA_DETAIL = "detail"
+        const val EXTRA_RUNNING = "running"
+        const val STATE_CONNECTED = "connected"
+        const val STATE_CONNECTING = "connecting"
+        const val STATE_STOPPING = "stopping"
+        const val STATE_DISCONNECTED = "disconnected"
+        const val STATE_ERROR = "error"
     }
 }
