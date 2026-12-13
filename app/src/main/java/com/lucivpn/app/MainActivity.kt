@@ -58,6 +58,9 @@ class MainActivity : AppCompatActivity() {
     private val catalogExecutor = Executors.newSingleThreadExecutor()
     private val controller get() = (application as LuciVpnApplication).vpnController
     private var openVpnReceiverRegistered = false
+    private val navigationHistory = mutableListOf<String>()
+    private var selectedPageKey: String = "home"
+    private var pageNavigator: ((String, Boolean) -> Unit)? = null
     private val openVpnStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != LuciOpenVpnService.ACTION_STATE_CHANGED) return
@@ -166,6 +169,16 @@ class MainActivity : AppCompatActivity() {
         connectOpenVpnButton.isEnabled = openVpnProfile != null
     }
 
+    @Deprecated("Use the system back dispatcher")
+    override fun onBackPressed() {
+        if (navigationHistory.isNotEmpty()) {
+            val previous = navigationHistory.removeAt(navigationHistory.lastIndex)
+            pageNavigator?.invoke(previous, false)
+        } else {
+            super.onBackPressed()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         if (::killSwitchStatusText.isInitialized) updateKillSwitchStatus()
@@ -191,6 +204,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderScreen() {
+        navigationHistory.clear()
+        selectedPageKey = "home"
         val background = 0xFF090F1D.toInt()
         val panel = 0xFF151F32.toInt()
         val white = 0xFFF5F7FC.toInt()
@@ -518,8 +533,13 @@ class MainActivity : AppCompatActivity() {
             elevation = dp(12).toFloat()
         }
         val navButtons = linkedMapOf<String, Button>()
-        fun selectPage(key: String) {
+        fun selectPage(key: String, addToHistory: Boolean = true) {
             val page = pages[key] ?: return
+            if (addToHistory && key != selectedPageKey) {
+                navigationHistory.add(selectedPageKey)
+                if (navigationHistory.size > 20) navigationHistory.removeAt(0)
+            }
+            selectedPageKey = key
             activePage = page
             scroll.removeAllViews()
             scroll.addView(page, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -531,6 +551,22 @@ class MainActivity : AppCompatActivity() {
                 button.alpha = if (selected) 1f else 0.78f
             }
         }
+        pageNavigator = { key, recordHistory -> selectPage(key, recordHistory) }
+        homePage.addView(TextView(this).apply {
+            text = "ACCÈS RAPIDE"
+            textSize = 11f
+            setTextColor(muted)
+            setPadding(0, dp(8), 0, dp(10))
+        })
+        homePage.addView(makeButton("Configurer ou connecter un VPN", accent, background) {
+            selectPage("vpn")
+        }, marginParams(bottom = 9))
+        homePage.addView(makeButton("Régler les protections", panel, white) {
+            selectPage("privacy")
+        }, marginParams(bottom = 9))
+        homePage.addView(makeButton("Vérifier le réseau", panel, white) {
+            selectPage("tools")
+        }, marginParams(bottom = 12))
         listOf(
             "home" to "Accueil",
             "vpn" to "Connexion",
