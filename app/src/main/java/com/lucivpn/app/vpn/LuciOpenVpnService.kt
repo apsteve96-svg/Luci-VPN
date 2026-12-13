@@ -24,6 +24,7 @@ class LuciOpenVpnService : VpnService() {
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var running = false
     @Volatile private var stopRequested = false
+    @Volatile private var engineErrorDetail: String? = null
     @Volatile private var privacyDnsApplied = false
 
     override fun onCreate() {
@@ -47,6 +48,7 @@ class LuciOpenVpnService : VpnService() {
                 }
                 if (running) return START_NOT_STICKY
                 stopRequested = false
+                engineErrorDetail = null
                 running = true
                 publishState(STATE_CONNECTING, "Initialisation du moteur")
                 startForeground(NOTIFICATION_ID, notification("Préparation du tunnel OpenVPN…"))
@@ -58,8 +60,9 @@ class LuciOpenVpnService : VpnService() {
                         "ERROR: ${error.localizedMessage ?: error.javaClass.simpleName}"
                     }
                     running = false
-                    val failed = result.startsWith("ERROR:") && !stopRequested
-                    val detail = result.removePrefix("ERROR:").removePrefix("SESSION_ENDED:").trim().take(180)
+                    val eventError = engineErrorDetail
+                    val failed = (result.startsWith("ERROR:") || eventError != null) && !stopRequested
+                    val detail = (eventError ?: result.removePrefix("ERROR:").removePrefix("SESSION_ENDED:").trim()).take(180)
                     val finalState = if (failed) STATE_ERROR else STATE_DISCONNECTED
                     publishState(finalState, detail.ifBlank { "Tunnel arrêté." })
                     updateNotification(if (failed) "Échec : $detail" else "Déconnecté")
@@ -181,7 +184,10 @@ class LuciOpenVpnService : VpnService() {
         val state = when {
             normalized.contains("CONNECTED") && !normalized.contains("DISCONNECTED") -> STATE_CONNECTED
             normalized.contains("RECONNECT") || normalized.contains("CONNECTING") || normalized.contains("WAIT") || normalized.contains("AUTH_PENDING") -> STATE_CONNECTING
-            normalized.contains("AUTH_FAILED") || normalized.contains("ERROR") -> STATE_ERROR
+            normalized.contains("AUTH_FAILED") || normalized.contains("ERROR") -> {
+                engineErrorDetail = eventName
+                STATE_ERROR
+            }
             normalized.contains("DISCONNECTED") || normalized.contains("EXITING") -> STATE_DISCONNECTED
             else -> null
         }
@@ -201,6 +207,8 @@ class LuciOpenVpnService : VpnService() {
     }
 
     override fun onRevoke() {
+        stopRequested = true
+        publishState(STATE_DISCONNECTED, "Autorisation VPN Android révoquée.")
         OpenVpnNative.stopOpenVpn()
         stopSelf()
         super.onRevoke()
