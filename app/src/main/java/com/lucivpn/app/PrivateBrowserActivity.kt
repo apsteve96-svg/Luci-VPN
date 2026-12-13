@@ -29,7 +29,7 @@ class PrivateBrowserActivity : AppCompatActivity() {
   root.addView(TextView(this).apply { text="Luci • Navigation privée"; textSize=21f; setTextColor(Color.WHITE); setPadding(0,0,0,dp(10)); setTypeface(typeface,android.graphics.Typeface.BOLD) })
   val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
   address=EditText(this).apply {
-   hint="Rechercher ou saisir une adresse HTTPS"; textSize=14f; singleLine=true; setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY)
+   hint="Rechercher ou saisir une adresse HTTPS"; textSize=14f; isSingleLine=true; setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY)
    setBackgroundColor(Color.rgb(35,41,61)); setPadding(dp(12),dp(8),dp(12),dp(8)); imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_GO
    setOnEditorActionListener { _, id, _ -> if(id==android.view.inputmethod.EditorInfo.IME_ACTION_GO){navigate();true}else false }
   }
