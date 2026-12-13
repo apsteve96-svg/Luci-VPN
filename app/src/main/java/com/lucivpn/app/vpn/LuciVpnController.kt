@@ -33,10 +33,21 @@ class LuciVpnController(context: Context) {
 
     @Synchronized
     fun importConfig(input: InputStream) {
-        val bytes = input.use { it.readNBytes(MAX_CONFIG_BYTES + 1) }
+        val bytes = input.use { stream ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8 * 1024)
+            var total = 0
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= MAX_CONFIG_BYTES) { "Configuration trop volumineuse (maximum 1 Mio)." }
+                output.write(buffer, 0, count)
+            }
+            output.toByteArray()
+        }
         require(bytes.isNotEmpty()) { "Configuration WireGuard vide." }
-        require(bytes.size <= MAX_CONFIG_BYTES) { "Configuration trop volumineuse (maximum 1 Mio)." }
-        val raw = bytes.toString(Charsets.UTF_8)
+        val raw = String(bytes, Charsets.UTF_8)
         require(raw.isNotBlank()) { "Configuration WireGuard vide." }
         // Parse first; never replace a valid profile with a partially parsed one.
         val parsed = parseConfig(raw, trackerDnsFiltering)
