@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Bundle
+import android.provider.Settings
 import android.view.ViewGroup
 import android.graphics.drawable.GradientDrawable
 import android.content.BroadcastReceiver
@@ -31,6 +32,7 @@ import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
+    private lateinit var killSwitchStatusText: TextView
     private lateinit var detailsText: TextView
     private lateinit var configText: TextView
     private lateinit var connectButton: Button
@@ -158,9 +160,34 @@ class MainActivity : AppCompatActivity() {
         controller.setTrackerDnsFiltering(trackerDnsFiltering)
         renderScreen()
         refreshDiagnostics()
+        updateKillSwitchStatus()
         connectButton.isEnabled = controller.hasConfig()
         disconnectButton.isEnabled = controller.isConnected()
         connectOpenVpnButton.isEnabled = openVpnProfile != null
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::killSwitchStatusText.isInitialized) updateKillSwitchStatus()
+    }
+
+    private fun updateKillSwitchStatus() {
+        val alwaysOnPackage = Settings.Secure.getString(contentResolver, "always_on_vpn_app")
+        val lockdown = Settings.Secure.getString(contentResolver, "always_on_vpn_lockdown") == "1"
+        val configured = alwaysOnPackage == packageName && lockdown
+        killSwitchStatusText.text = if (configured) {
+            "Kill switch Android : ACTIVÉ • Luci-VPN est toujours actif et le trafic hors VPN est bloqué."
+        } else {
+            "Kill switch Android : NON ACTIVÉ • Le blocage système doit être confirmé dans les paramètres Android."
+        }
+    }
+
+    private fun openAndroidVpnSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+        } catch (_: Exception) {
+            showMessage("Ouvre Paramètres Android > Réseau et Internet > VPN.")
+        }
     }
 
     private fun renderScreen() {
@@ -289,6 +316,22 @@ class MainActivity : AppCompatActivity() {
             setTextColor(white)
             setPadding(0, dp(18), 0, dp(10))
         })
+        killSwitchStatusText = TextView(this).apply {
+            textSize = 13f
+            setTextColor(white)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            setBackground(rounded(panel, 14))
+        }
+        content.addView(killSwitchStatusText, marginParams(bottom = 8))
+        content.addView(makeButton("Configurer le kill switch Android", accent, white) {
+            openAndroidVpnSettings()
+        }, marginParams(bottom = 8))
+        content.addView(TextView(this).apply {
+            text = "Dans les paramètres VPN, sélectionne Luci-VPN comme VPN toujours actif puis active « Bloquer les connexions sans VPN ». Android impose cette confirmation manuelle ; Luci-VPN ne peut pas activer le verrouillage système à ta place."
+            textSize = 11f
+            setTextColor(muted)
+            setPadding(0, 0, 0, dp(12))
+        })
         val trackerDnsSwitch = Switch(this).apply {
             text = "Filtrage DNS des traqueurs sur le téléphone"
             textSize = 14f
@@ -300,15 +343,15 @@ class MainActivity : AppCompatActivity() {
                     .putBoolean(PrivacyShieldPreferences.KEY_TRACKER_DNS, enabled).apply()
                 controller.setTrackerDnsFiltering(enabled)
                 showMessage(if (enabled) {
-                    "Filtrage DNS activé pour la prochaine connexion WireGuard. Le résolveur AdGuard DNS sera routé dans le tunnel. Les applications utilisant leur propre DNS chiffré peuvent contourner ce filtre."
+                    "AdGuard DNS sera utilisé dans le tunnel au prochain démarrage. Les applications utilisant leur propre DNS chiffré ou leur propre VPN peuvent contourner le filtrage."
                 } else {
-                    "Filtrage DNS désactivé. Reconnecte le VPN pour appliquer le changement."
+                    "Filtrage des traqueurs désactivé. La protection DNS Quad9 reste active ; reconnecte le VPN pour appliquer le changement."
                 })
             }
         }
         content.addView(trackerDnsSwitch, marginParams(bottom = 6))
         content.addView(TextView(this).apply {
-            text = "Utilise AdGuard DNS public (gratuit) dans le tunnel WireGuard ou OpenVPN. Cela filtre certains domaines publicitaires et de suivi pour les applications qui utilisent le DNS du système ; ce n'est pas un anti-fingerprint universel."
+            text = "La protection DNS reste active : Quad9 par défaut, ou AdGuard DNS si le filtrage est activé. Les adresses DNS sont routées dans le tunnel. Les deux moteurs forcent IPv4 et IPv6 dans le VPN ; un DNS chiffré propre à une application peut toutefois contourner ce résolveur."
             textSize = 11f
             setTextColor(muted)
             setPadding(0, 0, 0, dp(10))
