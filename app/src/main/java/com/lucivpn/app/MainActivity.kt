@@ -226,6 +226,22 @@ class MainActivity : AppCompatActivity() {
 
 
         content.addView(TextView(this).apply {
+            text = "PROTECTION DE LA VIE PRIVÉE"
+            textSize = 12f
+            setTextColor(white)
+            setPadding(0, dp(18), 0, dp(10))
+        })
+        content.addView(makeButton("Ouvrir la navigation privée", accent, white) {
+            startActivity(Intent(this, PrivateBrowserActivity::class.java))
+        }, marginParams(bottom = 8))
+        content.addView(TextView(this).apply {
+            text = "Le navigateur bloque certains domaines de suivi, refuse les cookies tiers et efface ses données à la fermeture. Cette protection concerne le navigateur Luci, pas les autres applications."
+            textSize = 11f
+            setTextColor(muted)
+            setPadding(0, 0, 0, dp(10))
+        })
+
+        content.addView(TextView(this).apply {
             text = "DIAGNOSTIC RÉSEAU"
             textSize = 12f
             setTextColor(white)
