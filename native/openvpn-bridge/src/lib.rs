@@ -232,10 +232,10 @@ pub extern "system" fn Java_com_lucivpn_app_OpenVpnNative_runOpenVpn(
             *active = None;
         }
         match connected {
-            Ok(status) => Ok(format!("Session OpenVPN terminée : {} — {}", status.status, status.message)),
-            Err(error) => Err(format!("Connexion OpenVPN échouée : {error}")),
+            Ok(status) => Ok(format!("SESSION_ENDED: {} — {}", status.status, status.message)),
+            Err(error) => Err(format!("ERROR: Connexion OpenVPN échouée : {error}")),
         }
-    })).unwrap_or_else(|_| Err("Erreur interne du moteur OpenVPN 3.".into()));
+    })).unwrap_or_else(|_| Err("ERROR: Erreur interne du moteur OpenVPN 3.".into()));
     let message = result.unwrap_or_else(|e| e);
     java_string(&mut env, message)
 }
