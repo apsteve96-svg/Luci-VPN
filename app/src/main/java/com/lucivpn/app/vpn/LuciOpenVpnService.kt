@@ -1,6 +1,8 @@
 package com.lucivpn.app.vpn
 
 import com.lucivpn.app.OpenVpnNative
+import com.lucivpn.app.privacy.PrivacyShieldPreferences
+import com.lucivpn.app.privacy.WireGuardDnsPolicy
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -21,6 +23,7 @@ class LuciOpenVpnService : VpnService() {
     @Volatile private var tunnelBuilder: Builder? = null
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var running = false
+    @Volatile private var privacyDnsApplied = false
 
     override fun onCreate() {
         super.onCreate()
@@ -60,6 +63,7 @@ class LuciOpenVpnService : VpnService() {
 
     @Synchronized fun nativeNewTunnel(): Boolean {
         return try {
+            privacyDnsApplied = false
             tunnelBuilder = Builder().setSession("Luci-VPN • OpenVPN")
             true
         } catch (_: Exception) { false }
@@ -106,7 +110,19 @@ class LuciOpenVpnService : VpnService() {
 
     @Synchronized fun nativeSetDnsServer(address: String): Boolean {
         return try {
-            tunnelBuilder?.addDnsServer(address) != null
+            val builder = tunnelBuilder ?: return false
+            if (PrivacyShieldPreferences.trackerDnsEnabled(this)) {
+                if (!privacyDnsApplied) {
+                    builder.addRoute(WireGuardDnsPolicy.FILTER_DNS_IPV4, 32)
+                    builder.addRoute(WireGuardDnsPolicy.FILTER_DNS_BACKUP_IPV4, 32)
+                    builder.addDnsServer(WireGuardDnsPolicy.FILTER_DNS_IPV4)
+                    builder.addDnsServer(WireGuardDnsPolicy.FILTER_DNS_BACKUP_IPV4)
+                    privacyDnsApplied = true
+                }
+                true
+            } else {
+                builder.addDnsServer(address)
+            }
         } catch (_: Exception) { false }
     }
 
