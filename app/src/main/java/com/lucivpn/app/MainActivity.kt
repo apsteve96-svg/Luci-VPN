@@ -100,7 +100,7 @@ class MainActivity : AppCompatActivity() {
             LuciOpenVpnService.STATE_CONNECTING -> "Connexion en cours…"
             LuciOpenVpnService.STATE_STOPPING -> "Déconnexion…"
             LuciOpenVpnService.STATE_ERROR -> "Connexion échouée"
-            else -> if (controller.isConnected()) "WireGuard connecté" else "VPN déconnecté"
+            else -> "VPN déconnecté"
         }
     }
 
@@ -115,8 +115,10 @@ class MainActivity : AppCompatActivity() {
     private val configPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
         try {
-            contentResolver.openInputStream(uri)?.use { controller.importConfig(it) }
-                ?: throw IllegalStateException("Impossible d'ouvrir ce fichier.")
+            contentResolver.openInputStream(uri)?.use {
+                controller.setTrackerDnsFiltering(trackerDnsFiltering)
+                controller.importConfig(it)
+            } ?: throw IllegalStateException("Impossible d'ouvrir ce fichier.")
             configText.text = "Configuration WireGuard importée (gardée en mémoire uniquement)."
             connectButton.isEnabled = true
             showMessage("Configuration prête. Tu peux demander la connexion.")
@@ -170,12 +172,13 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         trackerDnsFiltering = PrivacyShieldPreferences.trackerDnsEnabled(this)
-        controller.setTrackerDnsFiltering(trackerDnsFiltering)
+        // Keep application startup independent from native VPN engine initialization.
+        // The WireGuard backend is created only when the user imports or connects a profile.
         renderScreen()
         refreshDiagnostics()
         updateKillSwitchStatus()
-        connectButton.isEnabled = controller.hasConfig()
-        disconnectButton.isEnabled = controller.isConnected()
+        connectButton.isEnabled = false
+        disconnectButton.isEnabled = false
         connectOpenVpnButton.isEnabled = openVpnProfile != null
     }
 
@@ -964,7 +967,7 @@ class MainActivity : AppCompatActivity() {
             appendLine()
             append("IP publique : $publicIpStatus")
         }
-        if (controller.isConnected()) statusText.text = "Tunnel WireGuard actif"
+        // Do not initialize the native WireGuard backend during diagnostics/startup.
     }
 
     private fun makeButton(label: String, color: Int, textColor: Int, action: () -> Unit) =
