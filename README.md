@@ -49,7 +49,7 @@ Android kill switch: Luci-VPN opens the system VPN settings and reads the report
 
 DNS protection: Quad9 is the default resolver; enabling tracker filtering selects AdGuard DNS. The resolver addresses are explicitly routed through each tunnel. Apps that use their own encrypted DNS, a separate VPN, or hard-coded proxy can bypass the system resolver policy.
 
-IPv6 protection: both engines add full-tunnel IPv4 and IPv6 routes. If a remote VPN server does not support forwarding IPv6, IPv6 traffic may be unavailable rather than falling back to the local network. This still needs physical-device leak testing.
+IPv6 protection: both engines add full-tunnel IPv4 and IPv6 routes. If a remote VPN server does not support forwarding IPv6, IPv6 traffic may be unavailable rather than falling back to the local network. OpenVPN profiles requesting explicit route exclusions are rejected because they could bypass the full tunnel. This still needs physical-device leak testing.
 
 A successful CI build is not proof of a working live VPN. Real-device tunnel tests, public-IP verification, DNS/IPv6 leak tests, Android lockdown tests, reconnection tests, and tests across Wi-Fi/mobile networks are still required before calling this release production-verified.
 
