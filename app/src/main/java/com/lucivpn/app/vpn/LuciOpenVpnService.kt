@@ -9,10 +9,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
 import android.net.VpnService
-import android.os.Build
-import android.net.IpPrefix
 import androidx.core.app.NotificationCompat
-import java.net.InetAddress
 import java.util.concurrent.Executors
 
 /**
@@ -125,19 +122,10 @@ class LuciOpenVpnService : VpnService() {
     }
 
     @Synchronized fun nativeExcludeRoute(address: String, prefix: Int, metric: Int, ipv6: Boolean): Boolean {
-        return try {
-            val builder = tunnelBuilder ?: return false
-            // Never allow a profile to exclude either default route from the VPN.
-            if (prefix == 0 && (address == "0.0.0.0" || address == "::")) return false
-            if (Build.VERSION.SDK_INT >= 33) {
-                builder.excludeRoute(IpPrefix(InetAddress.getByName(address), prefix))
-                true
-            } else {
-                // Android < 13 cannot express this exclusion reliably. Refuse
-                // instead of claiming success and silently risking a leak.
-                false
-            }
-        } catch (_: Exception) { false }
+        // Explicit route exclusions intentionally send selected destinations
+        // outside the tunnel. Reject them for this full-tunnel privacy profile.
+        // The OpenVPN transport socket is separately protected with protect(fd).
+        return false
     }
 
     @Synchronized private fun applyProtectedDns(builder: Builder) {
