@@ -71,7 +71,11 @@ class LuciVpnController(context: Context) {
 
     fun hasConfig(): Boolean = importedConfig != null
 
-    fun isConnected(): Boolean = currentState == Tunnel.State.UP
+    fun isConnected(): Boolean {
+        val actualState = runCatching { backend.getState(tunnel) }.getOrDefault(currentState)
+        currentState = actualState
+        return actualState == Tunnel.State.UP
+    }
 
     fun connect(onResult: (Result<Unit>) -> Unit) {
         val config = importedConfig
