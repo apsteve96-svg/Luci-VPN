@@ -39,7 +39,7 @@ object OpenVpnProfileAudit {
             directives["allow-compression"].orEmpty()
         if (compression.any { line ->
                 val value = line.substringAfter(" ", "").trim().lowercase()
-                line.trimStart().startsWith("comp-lzo") ||
+                (line.trimStart().startsWith("comp-lzo") && value !in setOf("no", "stub")) ||
                     (line.trimStart().startsWith("compress") && value !in setOf("stub", "stub-v2")) ||
                     (line.trimStart().startsWith("allow-compression") && value == "yes")
             }) {
