@@ -10,49 +10,98 @@ import java.io.InputStream
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
-/** WireGuard controller. Config and private keys stay in memory only. */
+/**
+ * Owns the WireGuard userspace tunnel for this app process.
+ * Configurations and private keys remain in memory; all backend mutations are
+ * serialized so rapid connect/disconnect taps cannot race each other.
+ */
 class LuciVpnController(context: Context) {
- private val appContext = context.applicationContext
- private val backend = GoBackend(appContext)
- private val executor: ExecutorService = Executors.newSingleThreadExecutor()
- @Volatile private var importedConfig: Config? = null
- @Volatile private var rawConfig: String? = null
- @Volatile private var trackerDnsFiltering = false
- @Volatile private var currentState: Tunnel.State = Tunnel.State.DOWN
- private val tunnel = object : Tunnel {
-  override fun getName(): String = "luci-vpn"
-  override fun onStateChange(newState: Tunnel.State) { currentState = newState }
- }
- fun importConfig(input: InputStream) {
-  val raw = input.bufferedReader(Charsets.UTF_8).use { it.readText() }
-  require(raw.isNotBlank()) { "Configuration WireGuard vide." }
-  rawConfig = raw
-  importedConfig = parseCurrentConfig(raw)
- }
- fun setTrackerDnsFiltering(enabled: Boolean) {
-  trackerDnsFiltering = enabled
-  val raw = rawConfig ?: return
-  importedConfig = parseCurrentConfig(raw)
- }
- private fun parseCurrentConfig(raw: String): Config {
-  val effective = if (trackerDnsFiltering) WireGuardDnsPolicy.apply(raw) else raw
-  return Config.parse(ByteArrayInputStream(effective.toByteArray(Charsets.UTF_8)))
- }
- fun hasConfig(): Boolean = importedConfig != null
- fun isConnected(): Boolean = currentState == Tunnel.State.UP
- fun connect(onResult: (Result<Unit>) -> Unit) {
-  val config = importedConfig
-  if (config == null) { onResult(Result.failure(IllegalStateException("Importe d'abord une configuration WireGuard."))); return }
-  executor.execute {
-   try { backend.setState(tunnel, Tunnel.State.UP, config); currentState = backend.getState(tunnel); onResult(Result.success(Unit)) }
-   catch (error: Exception) { currentState = Tunnel.State.DOWN; onResult(Result.failure(error)) }
-  }
- }
- fun disconnect(onResult: (Result<Unit>) -> Unit) {
-  executor.execute {
-   try { backend.setState(tunnel, Tunnel.State.DOWN, null); currentState = Tunnel.State.DOWN; onResult(Result.success(Unit)) }
-   catch (error: Exception) { onResult(Result.failure(error)) }
-  }
- }
- fun close() { executor.shutdown() }
+    private val appContext = context.applicationContext
+    private val backend = GoBackend(appContext)
+    private val executor: ExecutorService = Executors.newSingleThreadExecutor()
+    @Volatile private var importedConfig: Config? = null
+    @Volatile private var rawConfig: String? = null
+    @Volatile private var trackerDnsFiltering = false
+    @Volatile private var currentState: Tunnel.State = Tunnel.State.DOWN
+
+    private val tunnel = object : Tunnel {
+        override fun getName(): String = "luci-vpn"
+        override fun onStateChange(newState: Tunnel.State) {
+            currentState = newState
+        }
+    }
+
+    @Synchronized
+    fun importConfig(input: InputStream) {
+        val bytes = input.use { it.readNBytes(MAX_CONFIG_BYTES + 1) }
+        require(bytes.isNotEmpty()) { "Configuration WireGuard vide." }
+        require(bytes.size <= MAX_CONFIG_BYTES) { "Configuration trop volumineuse (maximum 1 Mio)." }
+        val raw = bytes.toString(Charsets.UTF_8)
+        require(raw.isNotBlank()) { "Configuration WireGuard vide." }
+        // Parse first; never replace a valid profile with a partially parsed one.
+        val parsed = parseConfig(raw, trackerDnsFiltering)
+        rawConfig = raw
+        importedConfig = parsed
+    }
+
+    @Synchronized
+    fun setTrackerDnsFiltering(enabled: Boolean) {
+        val raw = rawConfig
+        // Validate the transformed profile before committing the preference.
+        val parsed = raw?.let { parseConfig(it, enabled) }
+        trackerDnsFiltering = enabled
+        if (parsed != null) importedConfig = parsed
+    }
+
+    private fun parseConfig(raw: String, filterDns: Boolean): Config {
+        val effective = if (filterDns) WireGuardDnsPolicy.apply(raw) else raw
+        return Config.parse(ByteArrayInputStream(effective.toByteArray(Charsets.UTF_8)))
+    }
+
+    fun hasConfig(): Boolean = importedConfig != null
+
+    fun isConnected(): Boolean = currentState == Tunnel.State.UP
+
+    fun connect(onResult: (Result<Unit>) -> Unit) {
+        val config = importedConfig
+        if (config == null) {
+            onResult(Result.failure(IllegalStateException("Importe d'abord une configuration WireGuard.")))
+            return
+        }
+        executor.execute {
+            val result = runCatching {
+                backend.setState(tunnel, Tunnel.State.UP, config)
+                val actualState = backend.getState(tunnel)
+                currentState = actualState
+                check(actualState == Tunnel.State.UP) {
+                    "Le moteur WireGuard n'a pas confirmé l'état connecté."
+                }
+            }
+            if (result.isFailure) {
+                currentState = runCatching { backend.getState(tunnel) }.getOrDefault(Tunnel.State.DOWN)
+            }
+            onResult(result)
+        }
+    }
+
+    fun disconnect(onResult: (Result<Unit>) -> Unit) {
+        executor.execute {
+            val result = runCatching {
+                backend.setState(tunnel, Tunnel.State.DOWN, null)
+                val actualState = backend.getState(tunnel)
+                currentState = actualState
+                check(actualState == Tunnel.State.DOWN) {
+                    "Le moteur WireGuard n'a pas confirmé la déconnexion."
+                }
+            }
+            if (result.isFailure) {
+                currentState = runCatching { backend.getState(tunnel) }.getOrDefault(currentState)
+            }
+            onResult(result)
+        }
+    }
+
+    companion object {
+        private const val MAX_CONFIG_BYTES = 1024 * 1024
+    }
 }
