@@ -7,6 +7,10 @@ import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Bundle
 import android.view.ViewGroup
+import android.graphics.drawable.GradientDrawable
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.AdapterView
@@ -51,6 +55,44 @@ class MainActivity : AppCompatActivity() {
     private var trackerDnsFiltering: Boolean = false
     private val catalogExecutor = Executors.newSingleThreadExecutor()
     private val controller get() = (application as LuciVpnApplication).vpnController
+    private var openVpnReceiverRegistered = false
+    private val openVpnStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != LuciOpenVpnService.ACTION_STATE_CHANGED) return
+            val state = intent.getStringExtra(LuciOpenVpnService.EXTRA_STATE).orEmpty()
+            val detail = intent.getStringExtra(LuciOpenVpnService.EXTRA_DETAIL).orEmpty()
+            openVpnStatusText.text = when (state) {
+                LuciOpenVpnService.STATE_CONNECTED -> "Connecté • $detail"
+                LuciOpenVpnService.STATE_CONNECTING -> "Connexion en cours • $detail"
+                LuciOpenVpnService.STATE_STOPPING -> "Déconnexion en cours…"
+                LuciOpenVpnService.STATE_ERROR -> "Échec • $detail"
+                else -> "Déconnecté • $detail"
+            }
+            statusText.text = when (state) {
+                LuciOpenVpnService.STATE_CONNECTED -> "VPN CONNECTÉ"
+                LuciOpenVpnService.STATE_CONNECTING -> "Connexion en cours…"
+                LuciOpenVpnService.STATE_STOPPING -> "Déconnexion…"
+                LuciOpenVpnService.STATE_ERROR -> "Connexion échouée"
+                else -> if (controller.isConnected()) "WireGuard connecté" else "VPN déconnecté"
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!openVpnReceiverRegistered) {
+            ContextCompat.registerReceiver(this, openVpnStateReceiver, IntentFilter(LuciOpenVpnService.ACTION_STATE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+            openVpnReceiverRegistered = true
+        }
+    }
+
+    override fun onStop() {
+        if (openVpnReceiverRegistered) {
+            unregisterReceiver(openVpnStateReceiver)
+            openVpnReceiverRegistered = false
+        }
+        super.onStop()
+    }
 
     private val configPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
@@ -111,11 +153,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderScreen() {
-        val background = 0xFF101322.toInt()
-        val panel = 0xFF1B2034.toInt()
-        val white = 0xFFF4F5FA.toInt()
-        val muted = 0xFFADB4CA.toInt()
-        val accent = 0xFF8B80FF.toInt()
+        val background = 0xFF090F1D.toInt()
+        val panel = 0xFF151F32.toInt()
+        val white = 0xFFF5F7FC.toInt()
+        val muted = 0xFFA6B3C8.toInt()
+        val accent = 0xFF72E0D1.toInt()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -133,7 +175,7 @@ class MainActivity : AppCompatActivity() {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
         content.addView(TextView(this).apply {
-            text = "WIREGUARD  •  CONNEXION PRIVÉE"
+            text = "PROTECTION DE VOTRE CONNEXION"
             textSize = 11f
             letterSpacing = 0.08f
             setTextColor(muted)
@@ -143,22 +185,22 @@ class MainActivity : AppCompatActivity() {
         val statusCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(18))
-            setBackgroundColor(panel)
+            setBackground(rounded(panel, 20))
         }
         statusCard.addView(TextView(this).apply {
-            text = "ÉTAT DU TUNNEL"
+            text = "ÉTAT DE LA CONNEXION"
             textSize = 11f
             setTextColor(muted)
         })
         statusText = TextView(this).apply {
-            text = "Déconnecté"
+            text = "VPN DÉCONNECTÉ"
             textSize = 22f
             setTextColor(accent)
             setPadding(0, dp(9), 0, dp(5))
         }
         statusCard.addView(statusText)
         statusCard.addView(TextView(this).apply {
-            text = "Le moteur WireGuard officiel est intégré. Importe une configuration fournie par ton serveur VPN."
+            text = "Choisis un relais public ou importe ton profil VPN pour démarrer une connexion."
             textSize = 13f
             setTextColor(muted)
         })
@@ -714,8 +756,13 @@ class MainActivity : AppCompatActivity() {
         Button(this).apply {
             text = label
             isAllCaps = false
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            minHeight = dp(52)
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            elevation = dp(2).toFloat()
             setOnClickListener { action() }
-            backgroundTintList = android.content.res.ColorStateList.valueOf(color)
+            background = rounded(color, 14)
             setTextColor(textColor)
         }
 
@@ -731,6 +778,11 @@ class MainActivity : AppCompatActivity() {
             topMargin = dp(top)
             bottomMargin = dp(bottom)
         }
+
+    private fun rounded(color: Int, radiusDp: Int): GradientDrawable = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radiusDp).toFloat()
+    }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }
