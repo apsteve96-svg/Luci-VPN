@@ -61,7 +61,8 @@ class MainActivity : AppCompatActivity() {
             if (intent?.action != LuciOpenVpnService.ACTION_STATE_CHANGED) return
             val state = intent.getStringExtra(LuciOpenVpnService.EXTRA_STATE).orEmpty()
             val detail = intent.getStringExtra(LuciOpenVpnService.EXTRA_DETAIL).orEmpty()
-            displayOpenVpnState(state, detail)
+            val running = intent.getBooleanExtra(LuciOpenVpnService.EXTRA_RUNNING, false)
+            displayOpenVpnState(state, detail, running)
         }
     }
 
@@ -74,10 +75,11 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences(LuciOpenVpnService.STATE_PREFS, MODE_PRIVATE)
         val savedState = prefs.getString(LuciOpenVpnService.PREF_STATE, LuciOpenVpnService.STATE_DISCONNECTED).orEmpty()
         val savedDetail = prefs.getString(LuciOpenVpnService.PREF_DETAIL, "").orEmpty()
-        displayOpenVpnState(savedState, savedDetail)
+        val savedRunning = prefs.getBoolean(LuciOpenVpnService.PREF_RUNNING, false)
+        displayOpenVpnState(savedState, savedDetail, savedRunning)
     }
 
-    private fun displayOpenVpnState(state: String, detail: String) {
+    private fun displayOpenVpnState(state: String, detail: String, serviceRunning: Boolean) {
         openVpnStatusText.text = when (state) {
             LuciOpenVpnService.STATE_CONNECTED -> "Connecté • $detail"
             LuciOpenVpnService.STATE_CONNECTING -> "Connexion en cours • $detail"
@@ -85,9 +87,7 @@ class MainActivity : AppCompatActivity() {
             LuciOpenVpnService.STATE_ERROR -> "Échec • $detail"
             else -> "Déconnecté • $detail"
         }
-        openVpnRequested = state == LuciOpenVpnService.STATE_CONNECTED ||
-            state == LuciOpenVpnService.STATE_CONNECTING ||
-            state == LuciOpenVpnService.STATE_STOPPING
+        openVpnRequested = serviceRunning
         statusText.text = when (state) {
             LuciOpenVpnService.STATE_CONNECTED -> "VPN CONNECTÉ"
             LuciOpenVpnService.STATE_CONNECTING -> "Connexion en cours…"
