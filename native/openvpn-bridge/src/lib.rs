@@ -236,7 +236,11 @@ pub extern "system" fn Java_com_lucivpn_app_OpenVpnNative_runOpenVpn(
             Err(error) => Err(format!("ERROR: Connexion OpenVPN échouée : {error}")),
         }
     })).unwrap_or_else(|_| Err("ERROR: Erreur interne du moteur OpenVPN 3.".into()));
-    let message = match result {\n        Ok(message) => message,\n        Err(error) if error.starts_with("ERROR:") => error,\n        Err(error) => format!("ERROR: {error}"),\n    };
+    let message = match result {
+        Ok(message) => message,
+        Err(error) if error.starts_with("ERROR:") => error,
+        Err(error) => format!("ERROR: {error}"),
+    };
     java_string(&mut env, message)
 }
 
