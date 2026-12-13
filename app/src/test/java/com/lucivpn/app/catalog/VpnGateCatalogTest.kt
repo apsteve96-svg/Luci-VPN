@@ -7,7 +7,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VpnGateCatalogTest {
-    private val profile = "client\nremote 203.0.113.10 1194\n"
+    // VPN Gate profiles contain certificates and options; keep this fixture above
+    // the parser's minimum profile-size guard instead of testing with an invalid stub.
+    private val profile = """
+        client
+        dev tun
+        proto tcp
+        remote 203.0.113.10 1194
+        resolv-retry infinite
+        nobind
+        persist-key
+        persist-tun
+        remote-cert-tls server
+        cipher AES-256-CBC
+        auth SHA1
+        verb 3
+        <ca>
+        MIIBszCCAVmgAwIBAgIUQ2hhbmdlVGhpc0ZpeHR1cmVUb0FSZWFsQ2VydA==
+        MIIBszCCAVmgAwIBAgIUQ2hhbmdlVGhpc0ZpeHR1cmVUb0FSZWFsQ2VydA==
+        MIIBszCCAVmgAwIBAgIUQ2hhbmdlVGhpc0ZpeHR1cmVUb0FSZWFsQ2VydA==
+        </ca>
+    """.trimIndent() + "\n"
 
     private fun encodedProfile(): String =
         Base64.getEncoder().encodeToString(profile.toByteArray(StandardCharsets.UTF_8))
