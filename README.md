@@ -14,7 +14,9 @@ The app now embeds the official WireGuard Android tunnel library and supports:
 - Using Quad9 DNS by default and optional AdGuard DNS filtering for both IPv4 and IPv6.
 - Adding OpenVPN full-tunnel IPv4/IPv6 routes and pinned DNS resolver routes at TUN creation.
 - Providing a shortcut and live status for Android Always-on VPN + “Block connections without VPN” lockdown.
-- Inspecting Android's active network transport and configured DNS servers.
+- Inspecting Android's active network transport, configured DNS servers, HTTP proxy, captive-portal state, and system lockdown status.
+- Running an on-demand advanced diagnostic with two independent IPv4 exit-IP endpoints, an IPv6 endpoint, a DNS resolution probe, Android Private DNS mode, and before/after IP comparison when the user records a baseline.
+- Performing a local static security audit of imported OpenVPN profiles: client/remote directives, server-certificate role verification, credential-cache setting, TLS minimum, legacy ciphers, and compression warnings.
 - Loading the live public OpenVPN relay directory from the official VPN Gate CSV API over HTTPS.
 - Selecting a country from the live relay catalogue and choosing an individual relay in that country.
 - Connecting directly to the selected VPN Gate relay through the OpenVPN 3 Android service, using the public `vpn` / `vpn` credentials only when the profile requests username/password authentication.
@@ -47,7 +49,9 @@ The OpenVPN catalogue is a separate option: it loads volunteer relays from the o
 
 Android kill switch: Luci-VPN opens the system VPN settings and reads the reported Always-on/lockdown status. The user must select Luci-VPN as the always-on VPN and manually enable “Block connections without VPN”; Android does not allow an ordinary VPN app to silently enable system lockdown. If enabled, Android blocks network access outside the VPN even while the tunnel is unavailable. Do not enable lockdown until a working VPN profile has been imported and tested.
 
-DNS protection: Quad9 is the default resolver; enabling tracker filtering selects AdGuard DNS. The resolver addresses are explicitly routed through each tunnel. Apps that use their own encrypted DNS, a separate VPN, or hard-coded proxy can bypass the system resolver policy.
+DNS protection: Quad9 is the default resolver; enabling tracker filtering selects AdGuard DNS. The resolver addresses are explicitly routed through each tunnel. Apps that use their own encrypted DNS, a separate VPN, or hard-coded proxy can bypass the system resolver policy. The advanced diagnostic reports Android's DNS configuration and confirms that a DNS lookup works; it cannot by itself prove that no DNS query leaked to another resolver.
+
+OpenVPN profile audit: import is rejected when the profile lacks a client declaration or a remote server. Missing `remote-cert-tls server`, missing `auth-nocache`, old ciphers, legacy compression, and an unspecified TLS minimum are reported as warnings, not silently rewritten. This is a static text review; it does not prove the negotiated TLS/cipher suite or replace server-certificate validation by OpenVPN 3.
 
 IPv6 protection: both engines add full-tunnel IPv4 and IPv6 routes. If a remote VPN server does not support forwarding IPv6, IPv6 traffic may be unavailable rather than falling back to the local network. OpenVPN profiles requesting explicit route exclusions are rejected because they could bypass the full tunnel. This still needs physical-device leak testing.
 
