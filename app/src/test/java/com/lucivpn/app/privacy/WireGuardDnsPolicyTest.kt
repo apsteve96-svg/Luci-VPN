@@ -14,4 +14,13 @@ class WireGuardDnsPolicyTest {
   assertTrue(result.contains("DNS = 94.140.14.14, 94.140.15.15"))
   assertTrue(result.contains("AllowedIPs = 94.140.14.14/32, 94.140.15.15/32"))
  }
+
+ @Test fun doesNotMistakeLongerDirectiveNamesForDnsOrAllowedIps() {
+  val source = "[Interface]\\nPrivateKey = test\\nDNSComment = keep\\n\\n[Peer]\\nPublicKey = test\\nAllowedIPsExtra = 192.0.2.0/24\\n"
+  val result = WireGuardDnsPolicy.apply(source)
+  assertTrue(result.contains("DNSComment = keep"))
+  assertTrue(result.contains("DNS = 94.140.14.14, 94.140.15.15"))
+  assertTrue(result.contains("AllowedIPsExtra = 192.0.2.0/24"))
+  assertTrue(result.contains("AllowedIPs = 94.140.14.14/32, 94.140.15.15/32"))
+ }
 }
