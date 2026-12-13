@@ -199,15 +199,18 @@ class LuciOpenVpnService : VpnService() {
         getSharedPreferences(STATE_PREFS, MODE_PRIVATE).edit()
             .putString(PREF_STATE, state)
             .putString(PREF_DETAIL, detail)
+            .putBoolean(PREF_RUNNING, running)
             .apply()
         sendBroadcast(Intent(ACTION_STATE_CHANGED).setPackage(packageName).apply {
             putExtra(EXTRA_STATE, state)
             putExtra(EXTRA_DETAIL, detail)
+            putExtra(EXTRA_RUNNING, running)
         })
     }
 
     override fun onRevoke() {
         stopRequested = true
+        running = false
         publishState(STATE_DISCONNECTED, "Autorisation VPN Android révoquée.")
         OpenVpnNative.stopOpenVpn()
         stopSelf()
@@ -253,8 +256,10 @@ class LuciOpenVpnService : VpnService() {
         const val STATE_PREFS = "openvpn_runtime_state"
         const val PREF_STATE = "state"
         const val PREF_DETAIL = "detail"
+        const val PREF_RUNNING = "running"
         const val EXTRA_STATE = "state"
         const val EXTRA_DETAIL = "detail"
+        const val EXTRA_RUNNING = "running"
         const val STATE_CONNECTED = "connected"
         const val STATE_CONNECTING = "connecting"
         const val STATE_STOPPING = "stopping"
