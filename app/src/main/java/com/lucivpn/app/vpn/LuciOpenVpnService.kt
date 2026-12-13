@@ -47,7 +47,7 @@ class LuciOpenVpnService : VpnService() {
                 startForeground(NOTIFICATION_ID, notification("Préparation du tunnel OpenVPN…"))
                 worker.execute {
                     val result = try {
-                        OpenVpnNative.runOpenVpn(this, profile, intent?.getBooleanExtra(EXTRA_VPNGATE_CREDENTIALS, false) == true)
+                        OpenVpnNative.runOpenVpn(this, profile, intent.getBooleanExtra(EXTRA_VPNGATE_CREDENTIALS, false))
                     } catch (error: Throwable) {
                         "Erreur OpenVPN : ${error.localizedMessage ?: error.javaClass.simpleName}"
                     }
@@ -122,6 +122,7 @@ class LuciOpenVpnService : VpnService() {
                 true
             } else {
                 builder.addDnsServer(address)
+                true
             }
         } catch (_: Exception) { false }
     }
