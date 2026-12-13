@@ -14,10 +14,12 @@ import android.widget.Spinner
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Switch
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.lucivpn.app.catalog.VpnGateCatalog
 import com.lucivpn.app.catalog.VpnGateRelay
+import com.lucivpn.app.privacy.PrivacyShieldPreferences
 import com.lucivpn.app.vpn.LuciOpenVpnService
 import java.net.HttpURLConnection
 import java.net.URL
@@ -46,6 +48,7 @@ class MainActivity : AppCompatActivity() {
     private var publicIpStatus: String = "non vérifiée"
     private var baselineIpv4: String? = null
     private var baselineIpv6: String? = null
+    private var trackerDnsFiltering: Boolean = false
     private val catalogExecutor = Executors.newSingleThreadExecutor()
     private val controller get() = (application as LuciVpnApplication).vpnController
 
@@ -98,6 +101,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        trackerDnsFiltering = PrivacyShieldPreferences.trackerDnsEnabled(this)
+        controller.setTrackerDnsFiltering(trackerDnsFiltering)
         renderScreen()
         refreshDiagnostics()
         connectButton.isEnabled = controller.hasConfig()
@@ -230,6 +235,30 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f
             setTextColor(white)
             setPadding(0, dp(18), 0, dp(10))
+        })
+        val trackerDnsSwitch = Switch(this).apply {
+            text = "Filtrage DNS des traqueurs sur le téléphone"
+            textSize = 14f
+            setTextColor(white)
+            isChecked = trackerDnsFiltering
+            setOnCheckedChangeListener { _, enabled ->
+                trackerDnsFiltering = enabled
+                getSharedPreferences(PrivacyShieldPreferences.FILE, MODE_PRIVATE).edit()
+                    .putBoolean(PrivacyShieldPreferences.KEY_TRACKER_DNS, enabled).apply()
+                controller.setTrackerDnsFiltering(enabled)
+                showMessage(if (enabled) {
+                    "Filtrage DNS activé pour la prochaine connexion WireGuard. Le résolveur AdGuard DNS sera routé dans le tunnel. Les applications utilisant leur propre DNS chiffré peuvent contourner ce filtre."
+                } else {
+                    "Filtrage DNS désactivé. Reconnecte le VPN pour appliquer le changement."
+                })
+            }
+        }
+        content.addView(trackerDnsSwitch, marginParams(bottom = 6))
+        content.addView(TextView(this).apply {
+            text = "Utilise AdGuard DNS public (gratuit) dans le tunnel WireGuard ou OpenVPN. Cela filtre certains domaines publicitaires et de suivi pour les applications qui utilisent le DNS du système ; ce n'est pas un anti-fingerprint universel."
+            textSize = 11f
+            setTextColor(muted)
+            setPadding(0, 0, 0, dp(10))
         })
         content.addView(makeButton("Ouvrir la navigation privée", accent, white) {
             startActivity(Intent(this, PrivateBrowserActivity::class.java))
