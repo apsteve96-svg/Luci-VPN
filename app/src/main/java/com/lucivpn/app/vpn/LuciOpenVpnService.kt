@@ -26,6 +26,7 @@ class LuciOpenVpnService : VpnService() {
     @Volatile private var stopRequested = false
     @Volatile private var engineErrorDetail: String? = null
     @Volatile private var privacyDnsApplied = false
+    @Volatile private var fullTunnelRoutesApplied = false
 
     override fun onCreate() {
         super.onCreate()
@@ -77,7 +78,15 @@ class LuciOpenVpnService : VpnService() {
     @Synchronized fun nativeNewTunnel(): Boolean {
         return try {
             privacyDnsApplied = false
-            tunnelBuilder = Builder().setSession("Luci-VPN • OpenVPN")
+            fullTunnelRoutesApplied = false
+            val builder = Builder().setSession("Luci-VPN • OpenVPN")
+            // Fail closed for both IP families: IPv6 must never fall back to
+            // the physical Wi-Fi/mobile network when the profile is IPv4-only.
+            builder.addRoute("0.0.0.0", 0)
+            builder.addRoute("::", 0)
+            applyProtectedDns(builder)
+            tunnelBuilder = builder
+            fullTunnelRoutesApplied = true
             true
         } catch (_: Exception) { false }
     }
@@ -98,8 +107,13 @@ class LuciOpenVpnService : VpnService() {
     @Synchronized fun nativeRerouteGateway(ipv4: Boolean, ipv6: Boolean, flags: Int): Boolean {
         return try {
             val b = tunnelBuilder ?: return false
-            if (ipv4) b.addRoute("0.0.0.0", 0)
-            if (ipv6) b.addRoute("::", 0)
+            // The two default routes are installed before OpenVPN Core applies
+            // profile routes. Do not let an IPv4-only profile leak IPv6.
+            if (!fullTunnelRoutesApplied) {
+                b.addRoute("0.0.0.0", 0)
+                b.addRoute("::", 0)
+                fullTunnelRoutesApplied = true
+            }
             true
         } catch (_: Exception) { false }
     }
@@ -112,32 +126,48 @@ class LuciOpenVpnService : VpnService() {
 
     @Synchronized fun nativeExcludeRoute(address: String, prefix: Int, metric: Int, ipv6: Boolean): Boolean {
         return try {
+            val builder = tunnelBuilder ?: return false
+            // Never allow a profile to exclude either default route from the VPN.
+            if (prefix == 0 && (address == "0.0.0.0" || address == "::")) return false
             if (Build.VERSION.SDK_INT >= 33) {
-                tunnelBuilder?.excludeRoute(IpPrefix(InetAddress.getByName(address), prefix)) != null
-            } else {
-                // OpenVPN Core's route-emulation mode handles exclusions on older Android.
+                builder.excludeRoute(IpPrefix(InetAddress.getByName(address), prefix))
                 true
+            } else {
+                // Android < 13 cannot express this exclusion reliably. Refuse
+                // instead of claiming success and silently risking a leak.
+                false
             }
         } catch (_: Exception) { false }
     }
 
+    @Synchronized private fun applyProtectedDns(builder: Builder) {
+        val servers = if (PrivacyShieldPreferences.trackerDnsEnabled(this)) {
+            listOf(
+                WireGuardDnsPolicy.FILTER_DNS_IPV4,
+                WireGuardDnsPolicy.FILTER_DNS_BACKUP_IPV4,
+                WireGuardDnsPolicy.FILTER_DNS_IPV6,
+                WireGuardDnsPolicy.FILTER_DNS_BACKUP_IPV6
+            )
+        } else {
+            listOf(
+                WireGuardDnsPolicy.QUAD9_PRIMARY_IPV4,
+                WireGuardDnsPolicy.QUAD9_SECONDARY_IPV4,
+                WireGuardDnsPolicy.QUAD9_PRIMARY_IPV6,
+                WireGuardDnsPolicy.QUAD9_SECONDARY_IPV6
+            )
+        }
+        servers.forEach { address ->
+            val ipv6 = address.contains(":")
+            builder.addRoute(address, if (ipv6) 128 else 32)
+            builder.addDnsServer(address)
+        }
+        privacyDnsApplied = true
+    }
+
     @Synchronized fun nativeSetDnsServer(address: String): Boolean {
-        return try {
-            val builder = tunnelBuilder ?: return false
-            if (PrivacyShieldPreferences.trackerDnsEnabled(this)) {
-                if (!privacyDnsApplied) {
-                    builder.addRoute(WireGuardDnsPolicy.FILTER_DNS_IPV4, 32)
-                    builder.addRoute(WireGuardDnsPolicy.FILTER_DNS_BACKUP_IPV4, 32)
-                    builder.addDnsServer(WireGuardDnsPolicy.FILTER_DNS_IPV4)
-                    builder.addDnsServer(WireGuardDnsPolicy.FILTER_DNS_BACKUP_IPV4)
-                    privacyDnsApplied = true
-                }
-                true
-            } else {
-                builder.addDnsServer(address)
-                true
-            }
-        } catch (_: Exception) { false }
+        // Ignore pushed/profile DNS: only the protected resolvers installed
+        // when creating the TUN are allowed, and each has an explicit tunnel route.
+        return tunnelBuilder != null && privacyDnsApplied
     }
 
     @Synchronized fun nativeSetMtu(mtu: Int): Boolean {
@@ -155,15 +185,18 @@ class LuciOpenVpnService : VpnService() {
     @Synchronized fun nativeSetAllowFamily(family: Int, allow: Boolean): Boolean {
         return try {
             val builder = tunnelBuilder ?: return false
-            // Android exposes allowFamily(int), not allowFamily(int, boolean).
-            // Calling it opts this address family out of the VPN; false leaves
-            // the default routing policy unchanged.
-            if (allow) builder.allowFamily(family)
-            true
+            // Do not call Builder.allowFamily(): Android documents that it
+            // can release an otherwise unrouted family to the physical network.
+            // Both families already have explicit full-tunnel routes.
+            (family == 2 || family == 10) && fullTunnelRoutesApplied
         } catch (_: Exception) { false }
     }
 
-    fun nativeSetAllowLocalDns(allow: Boolean): Boolean = true
+    fun nativeSetAllowLocalDns(allow: Boolean): Boolean {
+        // Android VpnService routes app DNS through this TUN; local DNS bypass
+        // is not enabled by Luci-VPN.
+        return true
+    }
 
     @Synchronized fun nativeEstablish(): Int {
         return try {
