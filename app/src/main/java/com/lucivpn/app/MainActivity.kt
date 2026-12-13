@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Bundle
+import android.os.Build
 import android.provider.Settings
 import android.view.ViewGroup
 import android.graphics.drawable.GradientDrawable
@@ -25,6 +26,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.lucivpn.app.catalog.VpnGateCatalog
 import com.lucivpn.app.catalog.VpnGateRelay
 import com.lucivpn.app.privacy.PrivacyShieldPreferences
+import com.lucivpn.app.security.OpenVpnProfileAudit
 import com.lucivpn.app.vpn.LuciOpenVpnService
 import java.net.HttpURLConnection
 import java.net.URL
@@ -130,10 +132,18 @@ class MainActivity : AppCompatActivity() {
             val profile = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                 ?: throw IllegalStateException("Impossible de lire le profil.")
             require(profile.isNotBlank() && profile.length <= 2_000_000) { "Profil vide ou trop volumineux." }
-            require(profile.contains("client") || profile.contains("<connection>")) { "Ce fichier ne ressemble pas à un profil client OpenVPN." }
+            val audit = OpenVpnProfileAudit.inspect(profile)
+            require(audit.isImportable) { audit.errors.joinToString("\n") }
             openVpnProfile = profile
             openVpnUseVpnGateCredentials = false
-            openVpnConfigText.text = "Profil .ovpn importé en mémoire. Il ne sera pas enregistré par Luci-VPN."
+            openVpnConfigText.text = buildString {
+                appendLine("Profil .ovpn importé en mémoire. Il ne sera pas enregistré par Luci-VPN.")
+                appendLine()
+                appendLine("AUDIT LOCAL DU PROFIL")
+                audit.checks.forEach { appendLine("✓ $it") }
+                audit.warnings.forEach { appendLine("⚠ $it") }
+                if (audit.warnings.isEmpty()) append("Aucun avertissement statique détecté.")
+            }
             connectOpenVpnButton.isEnabled = true
             showMessage("Profil OpenVPN prêt.")
         } catch (error: Exception) {
@@ -838,48 +848,76 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun runLeakDiagnostics() {
-        detailsText.text = "Test en cours : requêtes IPv4/IPv6 et lecture de la configuration DNS du réseau actif…"
+        detailsText.text = "Diagnostic avancé en cours : sorties IPv4/IPv6, DNS Android, DNS privé, proxy, VPN et verrouillage système…"
         catalogExecutor.execute {
-            val ipv4 = try { fetchPublicIp("https://api.ipify.org") } catch (_: Exception) { null }
+            val ipv4Primary = try { fetchPublicIp("https://api.ipify.org") } catch (_: Exception) { null }
+            val ipv4Secondary = try { fetchPublicIp("https://ifconfig.me/ip") } catch (_: Exception) { null }
             val ipv6 = try { fetchPublicIp("https://api6.ipify.org") } catch (_: Exception) { null }
+            val dnsProbe = try { java.net.InetAddress.getAllByName("example.com").isNotEmpty() } catch (_: Exception) { false }
             val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             val network = manager.activeNetwork
             val capabilities = network?.let { manager.getNetworkCapabilities(it) }
             val link = network?.let { manager.getLinkProperties(it) }
             val isVpn = capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
             val dnsServers = link?.dnsServers?.mapNotNull { it.hostAddress }?.distinct().orEmpty()
+            val proxy = link?.httpProxy?.let { "${it.host ?: "?"}:${it.port}" } ?: "aucun proxy HTTP déclaré"
+            val captivePortal = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true
+            val metered = manager.isActiveNetworkMetered
+            val alwaysOnPackage = Settings.Secure.getString(contentResolver, "always_on_vpn_app")
+            val lockdown = Settings.Secure.getString(contentResolver, "always_on_vpn_lockdown") == "1"
+            val ownLockdown = alwaysOnPackage == packageName && lockdown
+            val privateDnsMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                Settings.Global.getString(contentResolver, "private_dns_mode") ?: "non communiqué"
+            } else "non disponible sur cette version Android"
+            val privateDnsHost = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                Settings.Global.getString(contentResolver, "private_dns_specifier").orEmpty()
+            } else ""
             val ipv4Assessment = when {
-                ipv4 == null -> "indéterminée (service de test inaccessible)"
-                baselineIpv4 == null -> "adresse mesurée, mais aucune référence avant VPN"
-                ipv4 != baselineIpv4 -> "adresse différente de la référence (sortie modifiée)"
-                else -> "identique à la référence : sortie VPN non démontrée, vérifier le routage"
+                !isVpn -> "VPN Android non détecté : aucune garantie de tunnel"
+                ipv4Primary == null -> "test IPv4 indisponible"
+                baselineIpv4 == null -> "sortie mesurée ; enregistre une référence hors VPN pour comparer"
+                ipv4Primary != baselineIpv4 -> "différente de la référence hors VPN"
+                else -> "identique à la référence hors VPN : fuite possible ou tunnel non utilisé"
             }
             val ipv6Assessment = when {
-                ipv6 == null && baselineIpv6 == null -> "aucune IPv6 détectée avant ou pendant le test"
-                ipv6 == null -> "IPv6 non joignable pendant le VPN (aucune fuite IPv6 observée par ce test)"
-                baselineIpv6 != null && ipv6 == baselineIpv6 -> "ALERTE : IPv6 identique à la référence, fuite possible"
-                baselineIpv6 != null && ipv6 != baselineIpv6 -> "IPv6 différente de la référence ; vérifier qu'elle est bien routée dans le tunnel"
-                isVpn -> "IPv6 accessible via le réseau VPN ; le test ne peut pas certifier à lui seul l'absence de fuite"
-                else -> "IPv6 accessible sans transport VPN détecté"
+                ipv6 == null && baselineIpv6 == null -> "aucune IPv6 publique détectée"
+                ipv6 == null -> "IPv6 non joignable pendant le test ; compatible avec un blocage, sans le prouver"
+                !isVpn -> "IPv6 accessible sans VPN Android détecté : exposition possible"
+                baselineIpv6 != null && ipv6 == baselineIpv6 -> "ALERTE : même IPv6 que hors VPN"
+                else -> "IPv6 publique accessible via le chemin réseau actuel ; routage à confirmer"
             }
             val report = buildString {
-                appendLine("DIAGNOSTIC DE TRAFIC")
-                appendLine("Transport VPN Android : ${if (isVpn) "détecté" else "non détecté"}")
-                appendLine("IPv4 publique actuelle : ${ipv4 ?: "non accessible"}")
-                appendLine("Comparaison IPv4 : $ipv4Assessment")
+                appendLine("ÉTAT DE SÉCURITÉ")
+                appendLine("Tunnel Android : ${if (isVpn) "détecté" else "NON détecté"}")
+                appendLine("Kill switch système : ${if (ownLockdown) "activé" else "non activé / non confirmé"}")
+                appendLine("Profil WireGuard chargé : ${if (controller.hasConfig()) "oui" else "non"}")
+                appendLine("Service OpenVPN demandé : ${if (openVpnRequested) "oui" else "non"}")
                 appendLine()
-                appendLine("DIAGNOSTIC IPv6")
-                appendLine("IPv6 publique actuelle : ${ipv6 ?: "non accessible"}")
-                appendLine("Résultat IPv6 : $ipv6Assessment")
+                appendLine("SORTIE IPv4")
+                appendLine("ipify : ${ipv4Primary ?: "échec"}")
+                appendLine("ifconfig.me : ${ipv4Secondary ?: "échec"}")
+                appendLine("Comparaison : $ipv4Assessment")
                 appendLine()
-                appendLine("CONFIGURATION DNS DU RÉSEAU ACTIF")
-                appendLine(if (dnsServers.isEmpty()) "Serveurs DNS : non exposés par Android" else dnsServers.joinToString("\n"))
-                appendLine("Interprétation : ces adresses sont la configuration DNS rapportée par Android. Cela ne constitue pas, à lui seul, une preuve qu'aucune requête DNS ne fuit.")
+                appendLine("SORTIE IPv6")
+                appendLine("Adresse : ${ipv6 ?: "non accessible"}")
+                appendLine("Comparaison : $ipv6Assessment")
                 appendLine()
-                append("Limite : ce test vérifie la sortie IP et les DNS déclarés par Android. Une certification complète des fuites DNS nécessite un test externe spécialisé et une validation sur l'appareil.")
+                appendLine("DNS ET RÉSOLUTION")
+                appendLine(if (dnsServers.isEmpty()) "DNS Android : non exposés" else "DNS Android :\\n" + dnsServers.joinToString("\\n"))
+                appendLine("Résolution DNS example.com : ${if (dnsProbe) "fonctionnelle" else "échec"}")
+                appendLine("DNS privé Android : $privateDnsMode${if (privateDnsHost.isNotBlank()) " ($privateDnsHost)" else ""}")
+                appendLine("Une résolution réussie et les DNS déclarés ne prouvent pas l'absence de fuite DNS.")
+                appendLine()
+                appendLine("RÉSEAU")
+                appendLine("Proxy HTTP : $proxy")
+                appendLine("Réseau mesuré : ${if (metered) "facturé / limité" else "non limité selon Android"}")
+                appendLine("Portail captif : ${if (captivePortal) "détecté" else "non détecté"}")
+                appendLine()
+                appendLine("CONCLUSION")
+                append("Diagnostic indicatif. Une certification DNS/IPv6 exige un test spécialisé indépendant et des essais réels sur Wi-Fi et données mobiles.")
             }
             runOnUiThread {
-                publicIpStatus = ipv4 ?: "non accessible"
+                publicIpStatus = ipv4Primary ?: "non accessible"
                 detailsText.text = report
             }
         }
@@ -907,13 +945,21 @@ class MainActivity : AppCompatActivity() {
             ?.ifBlank { "Non disponible" } ?: "Non disponible"
         val validated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         val internet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        val vpn = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        val proxy = link?.httpProxy?.let { "${it.host}:${it.port}" } ?: "aucun"
+        val captive = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+        val lockdownPackage = Settings.Secure.getString(contentResolver, "always_on_vpn_app")
+        val lockdown = lockdownPackage == packageName &&
+            Settings.Secure.getString(contentResolver, "always_on_vpn_lockdown") == "1"
 
         detailsText.text = buildString {
             appendLine("Transport : ${transports.joinToString(", ")}")
-            appendLine("Accès Internet déclaré : ${if (internet) "oui" else "non"}")
-            appendLine("Internet validé par Android : ${if (validated) "oui" else "non"}")
-            appendLine("VPN système détecté : ${if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) "oui" else "non"}")
-            appendLine("DNS configurés :")
+            appendLine("Accès Internet : ${if (internet) "oui" else "non"} • validé : ${if (validated) "oui" else "non"}")
+            appendLine("VPN système : ${if (vpn) "détecté" else "absent"}")
+            appendLine("Kill switch Android : ${if (lockdown) "actif" else "non activé"}")
+            appendLine("Portail captif : ${if (captive) "détecté" else "non détecté"}")
+            appendLine("Proxy HTTP : $proxy")
+            appendLine("DNS déclarés :")
             append(dns)
             appendLine()
             append("IP publique : $publicIpStatus")
