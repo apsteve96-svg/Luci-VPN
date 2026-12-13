@@ -903,7 +903,7 @@ class MainActivity : AppCompatActivity() {
                 appendLine("Comparaison : $ipv6Assessment")
                 appendLine()
                 appendLine("DNS ET RÉSOLUTION")
-                appendLine(if (dnsServers.isEmpty()) "DNS Android : non exposés" else "DNS Android :\\n" + dnsServers.joinToString("\\n"))
+                appendLine(if (dnsServers.isEmpty()) "DNS Android : non exposés" else "DNS Android :\n" + dnsServers.joinToString("\n"))
                 appendLine("Résolution DNS example.com : ${if (dnsProbe) "fonctionnelle" else "échec"}")
                 appendLine("DNS privé Android : $privateDnsMode${if (privateDnsHost.isNotBlank()) " ($privateDnsHost)" else ""}")
                 appendLine("Une résolution réussie et les DNS déclarés ne prouvent pas l'absence de fuite DNS.")
